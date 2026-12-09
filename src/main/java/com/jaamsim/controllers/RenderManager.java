@@ -101,7 +101,7 @@ import com.jaamsim.render.WindowInteractionListener;
 import com.jaamsim.render.util.ExceptionLogger;
 import com.jaamsim.ui.ContextMenu;
 import com.jaamsim.ui.DragAndDropable;
-import com.jaamsim.ui.EntityPallet.TransferableObjectType;
+import com.jaamsim.ui.EntityPalletPanel.TransferableObjectType; // NyamSiim Fase 4: payload drag pindah ke panel
 import com.jaamsim.ui.FrameBox;
 import com.jaamsim.ui.GUIFrame;
 import com.jaamsim.ui.LogBox;
