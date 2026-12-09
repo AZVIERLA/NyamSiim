@@ -53,7 +53,7 @@ import com.jaamsim.input.Input;
 import com.jaamsim.input.InputErrorException;
 import com.jaamsim.input.KeywordIndex;
 import com.jaamsim.input.ParseContext;
-import com.jaamsim.ui.EditBox.EditTable;
+import com.jaamsim.ui.EditBoxPanel.EditTable;
 
 public abstract class CellEditor extends AbstractCellEditor implements TableCellEditor, ActionListener {
 	protected Input<?> input;
