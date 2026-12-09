@@ -316,7 +316,16 @@ public class Renderer implements GLAnimatorControl {
 					try {
 						for (Entry<Integer, RenderWindow> entry : openWindows.entrySet()){
 							entry.getValue().getGLWindowRef().destroy();
-							entry.getValue().getAWTFrameRef().dispose();
+							entry.getValue().markDestroyed();
+							final RenderWindow fw = entry.getValue();
+							EventQueue.invokeLater(new Runnable() {
+								@Override
+								public void run() {
+									Frame f = fw.getAWTFrameRef();
+									if (f != null)
+										f.dispose();
+								}
+							});
 						}
 					} catch(Exception e) {} // Ignore any exceptions, this is just a best effort cleanup
 
@@ -388,6 +397,12 @@ public class Renderer implements GLAnimatorControl {
 					for (RenderWindow wind : winds.values()) {
 						if (shutdown.get())
 							break;
+
+						// NyamSiim (Fase 3): window yang sedang hidden tetap open
+						// (context GL hidup) tetapi tidak perlu dirender - menghemat
+						// GPU saat minimize / View disembunyikan / (nanti) pindah tab.
+						if (!wind.isFrameVisible())
+							continue;
 
 						try {
 							GLWindow glWin = wind.getGLWindowRef();
@@ -615,20 +630,25 @@ public class Renderer implements GLAnimatorControl {
 
 		window.getGLWindowRef().setAnimator(this);
 
+		// Listener NEWT tetap di RenderThread; semua yang menempel ke frame AWT
+		// (ComponentListener, type, focus, setVisible) pindah ke EDT - Fase 3b.
 		GLWindowListener wl = new GLWindowListener(window.getWindowID());
 		window.getGLWindowRef().addWindowListener(wl);
-		window.getAWTFrameRef().addComponentListener(wl);
 		window.getGLWindowRef().addMouseListener(new MouseHandler(window, message.listener));
 		window.getGLWindowRef().addKeyListener(message.listener);
-		window.getAWTFrameRef().setType(Type.UTILITY);
-		window.getAWTFrameRef().setAutoRequestFocus(false);
 
 		Log.format("View window created: %s", message.name);
 
-		EventQueue.invokeLater(new Runnable() {
+		final GLWindowListener awtListener = wl;
+		window.runOnEDTAfterInit(new Runnable() {
 			@Override
 			public void run() {
-				window.getAWTFrameRef().setVisible(true);
+				Frame f = window.getAWTFrameRef();
+				f.addComponentListener(awtListener);
+				f.setType(Type.UTILITY);
+				f.setAutoRequestFocus(false);
+				f.setVisible(true);
+				window.setFrameVisible(true);
 				Log.format("View window displayed: %s", message.name);
 			}
 		});
@@ -666,6 +686,40 @@ public class Renderer implements GLAnimatorControl {
 		addRenderMessage(new CloseWindowMessage(windowID));
 	}
 
+	/**
+	 * NyamSiim (Fase 3): tampilkan/sembunyikan window tanpa membongkarnya.
+	 * Window yang disembunyikan tetap "open": GLWindow dan context-nya hidup,
+	 * hanya frame AWT yang setVisible(false) dan render loop melewatkannya.
+	 * Aman dipanggil dari thread mana pun; eksekusinya lewat message queue.
+	 */
+	public void setWindowVisibility(int windowID, boolean visible) {
+		addRenderMessage(new SetWindowVisibilityMessage(windowID, visible));
+	}
+
+	private void setWindowVisibilityImp(SetWindowVisibilityMessage msg) {
+		RenderWindow w;
+		synchronized (openWindows) {
+			w = openWindows.get(msg.windowID);
+		}
+		if (w == null) {
+			return; // window sudah ditutup sebelum pesan diproses
+		}
+		// Flag diset sinkron agar render loop langsung berhenti/mulai merender;
+		// setVisible-nya sendiri dikirim ke EDT.
+		w.setFrameVisible(msg.visible);
+		final RenderWindow fw = w;
+		final boolean vis = msg.visible;
+		EventQueue.invokeLater(new Runnable() {
+			@Override
+			public void run() {
+				Frame f = fw.getAWTFrameRef();
+				if (f != null)
+					f.setVisible(vis);
+			}
+		});
+		queueRedraw();
+	}
+
 	private void closeWindowImp(CloseWindowMessage msg) {
 		RenderWindow window;
 		synchronized(openWindows) {
@@ -676,7 +730,16 @@ public class Renderer implements GLAnimatorControl {
 		}
 		windowCleanup(msg.windowID);
 		window.getGLWindowRef().destroy();
-		window.getAWTFrameRef().dispose();
+		// NyamSiim (Fase 3b): dispose di EDT; frame boleh masih null bila window
+		// ditutup sebelum runnable konstruksinya sempat berjalan.
+		EventQueue.invokeLater(new Runnable() {
+			@Override
+			public void run() {
+				Frame f = window.getAWTFrameRef();
+				if (f != null)
+					f.dispose();
+			}
+		});
 	}
 
 	private String readSource(String file) {
@@ -895,6 +958,10 @@ private void initCoreShaders(GL2GL3 gl, String version) throws RenderException {
 		}
 		if (message instanceof CloseWindowMessage) {
 			closeWindowImp((CloseWindowMessage) message);
+			return;
+		}
+		if (message instanceof SetWindowVisibilityMessage) {
+			setWindowVisibilityImp((SetWindowVisibilityMessage) message);
 			return;
 		}
 		if (message instanceof CreateOffscreenTargetMessage) {
@@ -1169,7 +1236,16 @@ private void initCoreShaders(GL2GL3 gl, String version) throws RenderException {
 			openWindows.remove(windowID);
 		}
 
-		w.getAWTFrameRef().setVisible(false);
+		w.setFrameVisible(false);
+		w.markDestroyed();
+		EventQueue.invokeLater(new Runnable() {
+			@Override
+			public void run() {
+				Frame f = w.getAWTFrameRef();
+				if (f != null)
+					f.setVisible(false);
+			}
+		});
 		w.getGLWindowRef().destroy();
 
 		// Fire the window closing callback
@@ -1444,6 +1520,16 @@ private void initCoreShaders(GL2GL3 gl, String version) throws RenderException {
 		public int windowID;
 		public CloseWindowMessage(int id) {
 			windowID = id;
+		}
+	}
+
+	// NyamSiim (Fase 3): hide/show tanpa destroy - pasangan dari CloseWindowMessage.
+	private static class SetWindowVisibilityMessage extends RenderMessage {
+		public final int windowID;
+		public final boolean visible;
+		public SetWindowVisibilityMessage(int id, boolean vis) {
+			windowID = id;
+			visible = vis;
 		}
 	}
 

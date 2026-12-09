@@ -4127,7 +4127,10 @@ public class GUIFrame extends JFrame implements GUIListener {
 				}
 				else {
 					if (isVisible) {
-						RenderManager.inst().closeWindow(v);
+						// NyamSiim (Fase 3): hide != close. Window disembunyikan
+						// saja (context GL utuh), bukan dibongkar; keyword
+						// ShowWindow tidak ditulis ulang oleh jalur ini.
+						RenderManager.inst().hideWindow(v);
 					}
 				}
 			}

@@ -17,6 +17,7 @@
  */
 package com.jaamsim.render;
 
+import java.awt.EventQueue;
 import java.awt.Frame;
 import java.awt.Image;
 import java.awt.event.FocusEvent;
@@ -31,8 +32,16 @@ import com.jogamp.opengl.GLEventListener;
 
 public class RenderWindow {
 
-	private Frame _awtFrame;
+	private volatile Frame _awtFrame; // lahir di EDT (Fase 3b), dibaca thread lain
 	private final GLWindow _window;
+	private volatile boolean _destroyed = false;
+
+	// NyamSiim (Fase 3): apakah window sedang DIPANDANG. Berbeda dengan "open":
+	// sebuah View bisa tetap open (GLWindow hidup, context utuh) sambil hidden,
+	// sehingga pindah tab / minimize tidak lagi membongkar context GL.
+	// Ditulis hanya seiring setVisible() (dari RenderThread atau EDT),
+	// dibaca oleh render loop.
+	private volatile boolean _frameVisible = false;
 	private int _windowID;
 	private int _viewID;
 	private String _name;
@@ -56,23 +65,40 @@ public class RenderWindow {
 		_window.addGLEventListener(glListener);
 		_window.setSharedContext(sharedContext);
 
-		_awtFrame = new Frame(title);
-		NewtCanvasAWT canvas = new NewtCanvasAWT(_window);
-		_awtFrame.add(canvas);
-		_awtFrame.setBounds(x, y, width, height);
-
-		_awtFrame.addFocusListener(new FocusListener() {
+		// NyamSiim (Fase 3b): seluruh konstruksi AWT/Swing harus terjadi di EDT.
+		// Sebelumnya ctor ini dipanggil RenderThread lewat createWindowImp, jadi
+		// Frame + NewtCanvasAWT lahir di luar EDT (risiko A1). invokeAndWait TIDAK
+		// boleh dipakai di sini: EDT bisa sedang memblokir RenderThread lewat
+		// Future.get() (ExampleBox:472, GraphicBox:135) -> deadlock. Maka pakai
+		// invokeLater: selama beberapa milidetik getAWTFrameRef() boleh null, dan
+		// semua call site sudah null-safe / sembuh sendiri pada tick berikutnya.
+		final String theTitle = title;
+		final Image theIcon = icon;
+		final int bx = x, by = y, bw = width, bh = height;
+		EventQueue.invokeLater(new Runnable() {
 			@Override
-			public void focusGained(FocusEvent e) {
-				_window.requestFocus();
+			public void run() {
+				if (_destroyed)
+					return;
+				_awtFrame = new Frame(theTitle);
+				NewtCanvasAWT canvas = new NewtCanvasAWT(_window);
+				_awtFrame.add(canvas);
+				_awtFrame.setBounds(bx, by, bw, bh);
+
+				_awtFrame.addFocusListener(new FocusListener() {
+					@Override
+					public void focusGained(FocusEvent e) {
+						_window.requestFocus();
+					}
+					@Override
+					public void focusLost(FocusEvent e) {}
+				});
+
+				if (theIcon != null) {
+					_awtFrame.setIconImage(theIcon);
+				}
 			}
-			@Override
-			public void focusLost(FocusEvent e) {}
 		});
-
-		if (icon != null) {
-			_awtFrame.setIconImage(icon);
-		}
 
 		_appListener = appListener;
 
@@ -85,6 +111,37 @@ public class RenderWindow {
 
 	public GLWindow getGLWindowRef() {
 		return _window;
+	}
+
+	/** NyamSiim (Fase 3): true bila frame AWT sedang setVisible(true). */
+	public boolean isFrameVisible() {
+		return _frameVisible;
+	}
+
+	/** NyamSiim (Fase 3): hanya boleh dipanggil seiring setVisible() pada frame. */
+	public void setFrameVisible(boolean visible) {
+		_frameVisible = visible;
+	}
+
+	/**
+	 * NyamSiim (Fase 3b): jalankan r di EDT sesudah frame AWT siap. Urutan
+	 * invokeLater di EDT FIFO, jadi ini selalu berjalan setelah runnable
+	 * konstruksi dari ctor. Dibatalkan otomatis bila window sudah di-teardown.
+	 */
+	void runOnEDTAfterInit(Runnable r) {
+		EventQueue.invokeLater(new Runnable() {
+			@Override
+			public void run() {
+				if (_destroyed || _awtFrame == null)
+					return;
+				r.run();
+			}
+		});
+	}
+
+	/** NyamSiim (Fase 3b): tandai teardown; runnable EDT yang belum jalan dibatalkan. */
+	void markDestroyed() {
+		_destroyed = true;
 	}
 
 	public Frame getAWTFrameRef() {
@@ -111,26 +168,28 @@ public class RenderWindow {
 		return _window.getHeight();
 	}
 
+	// NyamSiim (Fase 3b): frame lahir di EDT, jadi boleh null sesaat setelah
+	// createWindow - kembalikan 0 dan biarkan pemanggil sembuh tick berikutnya.
 	public synchronized int getWindowWidth() {
-		return _awtFrame.getBounds().width;
+		return _awtFrame == null ? 0 : _awtFrame.getBounds().width;
 	}
 
 	public synchronized int getWindowHeight() {
-		return _awtFrame.getBounds().height;
+		return _awtFrame == null ? 0 : _awtFrame.getBounds().height;
 	}
 
 	public synchronized int getViewableX() {
-		return _awtFrame.getBounds().x + _awtFrame.getInsets().left;
+		return _awtFrame == null ? 0 : _awtFrame.getBounds().x + _awtFrame.getInsets().left;
 	}
 	public synchronized int getViewableY() {
-		return _awtFrame.getBounds().y + _awtFrame.getInsets().top;
+		return _awtFrame == null ? 0 : _awtFrame.getBounds().y + _awtFrame.getInsets().top;
 	}
 
 	public synchronized int getWindowX() {
-		return _awtFrame.getBounds().x;
+		return _awtFrame == null ? 0 : _awtFrame.getBounds().x;
 	}
 	public synchronized int getWindowY() {
-		return _awtFrame.getBounds().y;
+		return _awtFrame == null ? 0 : _awtFrame.getBounds().y;
 	}
 
 	// DEBUG (maybe)

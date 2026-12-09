@@ -165,6 +165,11 @@ public class RenderManager implements DragSourceListener {
 	private final ExceptionLogger exceptionLogger;
 
 	private final HashMap<Integer, CameraControl> windowControls = new HashMap<>();
+
+	// NyamSiim (Fase 3): window yang hidup tetapi sedang disembunyikan
+	// (setVisible(false), context GL tetap utuh). Memisahkan "terlihat" dari
+	// "terbuka": hide tidak lagi berarti destroy + buang CameraControl.
+	private final HashSet<Integer> hiddenWindows = new HashSet<>();
 	private final HashMap<Integer, View> windowToViewMap= new HashMap<>();
 	private int activeWindowID = -1;
 
@@ -271,6 +276,7 @@ public class RenderManager implements DragSourceListener {
 		for (Map.Entry<Integer, CameraControl> entry : windowControls.entrySet()) {
 			if (entry.getValue().getView() == view) {
 				// This view has a window, just reshow that one
+				// (focusWindow juga mengangkat kembali window yang hidden)
 				focusWindow(entry.getKey());
 				return;
 			}
@@ -298,6 +304,23 @@ public class RenderManager implements DragSourceListener {
 		renderer.closeViewWindow(view.getID());
 	}
 
+	/**
+	 * NyamSiim (Fase 3): sembunyikan window sebuah View TANPA membongkarnya.
+	 * Pengganti closeWindow() untuk jalur "hide" (ShowWindow=FALSE, minimize,
+	 * dan nanti pindah tab): GLWindow dan CameraControl tetap hidup sehingga
+	 * muncul lagi murah dan tidak ada keyword yang tertulis ke model.
+	 */
+	public void hideWindow(View view) {
+		int id = getWindowID(view);
+		if (id == -1) {
+			return; // View ini memang tidak punya window
+		}
+		synchronized (hiddenWindows) {
+			hiddenWindows.add(id);
+		}
+		renderer.setWindowVisibility(id, false);
+	}
+
 	public static final void clear() {
 		if (!isGood()) return;
 
@@ -323,6 +346,9 @@ public class RenderManager implements DragSourceListener {
 
 		windowControls.remove(windowID);
 		windowToViewMap.remove(windowID);
+		synchronized (hiddenWindows) {
+			hiddenWindows.remove(windowID);
+		}
 	}
 
 	public void setActiveWindow(int windowID) {
@@ -1971,7 +1997,9 @@ public class RenderManager implements DragSourceListener {
 		// Find the view windows that contain this screen point
 		ArrayList<Integer> list = new ArrayList<>();
 		for (int id : windowToViewMap.keySet()) {
-			if (renderer.getAWTFrame(id).getBounds().contains(evt.getX(), evt.getY())) {
+			// NyamSiim (Fase 3b): frame lahir di EDT, jadi boleh null sesaat
+			Frame fBounds = renderer.getAWTFrame(id);
+			if (fBounds != null && fBounds.getBounds().contains(evt.getX(), evt.getY())) {
 				list.add(id);
 			}
 		}
@@ -2056,6 +2084,12 @@ public class RenderManager implements DragSourceListener {
 	}
 
 	public void focusWindow(int windowID) {
+		// NyamSiim (Fase 3): mem-focus window yang hidden berarti menampilkan lagi
+		synchronized (hiddenWindows) {
+			if (hiddenWindows.remove(windowID)) {
+				renderer.setWindowVisibility(windowID, true);
+			}
+		}
 		setActiveWindow(windowID);
 		renderer.focusWindow(windowID);
 	}
@@ -2074,7 +2108,14 @@ public class RenderManager implements DragSourceListener {
 	}
 
 	public boolean isVisible(View view) {
-		return windowToViewMap.containsValue(view);
+		// NyamSiim (Fase 3): "visible" = punya window hidup DAN tidak sedang hidden
+		int id = getWindowID(view);
+		if (id == -1) {
+			return false;
+		}
+		synchronized (hiddenWindows) {
+			return !hiddenWindows.contains(id);
+		}
 	}
 
 	public static Frame getOpenWindowForView(View view) {
@@ -2088,6 +2129,10 @@ public class RenderManager implements DragSourceListener {
 	public void setResizable(View v, boolean bool) {
 		int winID = getWindowID(v);
 		Frame frame = renderer.getAWTFrame(winID);
+		// NyamSiim (Fase 3b): frame lahir di EDT; bila belum ada, lewati -
+		// pemanggil (allowResizing) bersifat idempoten per tick.
+		if (frame == null)
+			return;
 		frame.setResizable(bool);
 	}
 

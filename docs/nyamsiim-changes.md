@@ -266,6 +266,88 @@ kompilasinya rendah, tetapi tetap wajib diverifikasi.
 
 ---
 
+## Fase 3 — prasyarat threading: "terlihat" ≠ "terbuka" + konstruksi AWT di EDT
+
+Dua prasyarat Opsi A dari bagian 10 dokumen peta, dikerjakan sekarang (bukan saat
+tab sudah ada) karena keduanya mengubah perilaku yang paling sulit di-debug
+setelah refactor: kepemilikan thread dan arti "hide".
+
+### Bagian 3.1 — hide tidak lagi berarti destroy
+
+Sebelum Fase 3, `ShowWindow = FALSE` (menu Views, minimize Control Panel, atau
+tick `updateViewVisibilities`) menjalankan jalur yang sama dengan menutup window:
+`RenderManager.closeWindow` → `Renderer.closeViewWindow` → `windowCleanup` →
+`GLWindow.destroy()` + callback `windowClosing` → `RenderManager.windowClosed`.
+Akibatnya context GL dibongkar dan dibangun ulang tiap kali View disembunyikan,
+dan jalur hide nyaris menulis keyword ke model (dicegat guard `v.showWindow()`).
+
+| File:situs | Perubahan |
+|---|---|
+| `render/RenderWindow.java:43` | field baru `volatile boolean _frameVisible` + `isFrameVisible()`/`setFrameVisible()` (`:116`) |
+| `render/Renderer.java:401-406` | render loop melewati window yang `!isFrameVisible()` — hidden tetap open tapi tidak makan GPU |
+| `render/Renderer.java:695-722` | API baru `setWindowVisibility(int, boolean)` + `SetWindowVisibilityMessage` (`:1527`) + dispatch di `handleMessage` (`:963`) |
+| `controllers/RenderManager.java:172` | bookkeeping baru `HashSet<Integer> hiddenWindows` |
+| `controllers/RenderManager.java:313-327` | `hideWindow(View)` — pengganti `closeWindow` untuk jalur hide |
+| `controllers/RenderManager.java:2086-2095` | `focusWindow` kini mengangkat kembali window hidden (unhide + focus) |
+| `controllers/RenderManager.java:2110-2119` | `isVisible(View)` = punya window hidup **dan** tidak hidden |
+| `controllers/RenderManager.java:346-351` | `windowClosed` membersihkan entri hidden |
+| `ui/GUIFrame.java:4128-4135` | cabang hide di `updateViewVisibilities` memanggil `hideWindow`, bukan `closeWindow` |
+
+Perilaku baru: hide = `setVisible(false)` + lepas dari render loop; context GL,
+`CameraControl`, dan posisi window tetap utuh; muncul lagi murah lewat
+`createWindow` → cabang "sudah ada" → `focusWindow` → unhide. Tutup sungguhan
+(tombol X, `View` di-kill, shutdown, ganti model) tetap lewat `closeWindow` →
+`windowCleanup` → destroy + callback → keyword `ShowWindow=FALSE` tertulis,
+persis seperti upstream. Minimize Control Panel kini tidak lagi membongkar semua
+context GL tiap kali.
+
+### Bagian 3.2 — konstruksi AWT/Swing pindah ke EDT
+
+`RenderWindow` dulu dibuat di RenderThread (`Renderer.createWindowImp`), sehingga
+`new Frame(...)`, `new NewtCanvasAWT(...)`, `add`, `setBounds`, `addFocusListener`,
+`setType`, `setAutoRequestFocus`, dan `setVisible` semua lahir di luar EDT
+(risiko A1: bug acak akibat race dengan event EDT).
+
+| File:situs | Perubahan |
+|---|---|
+| `render/RenderWindow.java:67-100` | ctor: seluruh konstruksi AWT pindah ke `EventQueue.invokeLater`; `GLWindow.create` + listener NEWT tetap di thread pemanggil |
+| `render/RenderWindow.java:130-140` | `runOnEDTAfterInit(Runnable)` — antrian EDT yang otomatis batal bila window sudah di-teardown |
+| `render/RenderWindow.java:142-145` | `markDestroyed()` — pembatalan runnable EDT yang belum jalan |
+| `render/RenderWindow.java:35,37` | `_awtFrame` dan `_destroyed` jadi `volatile` |
+| `render/RenderWindow.java:170-192` | getter geometri null-safe (kembalikan 0 bila frame belum lahir) |
+| `render/Renderer.java:633-652` | `createWindowImp`: listener AWT + `setType` + `setAutoRequestFocus` + `setVisible(true)` pindah ke `runOnEDTAfterInit` |
+| `render/Renderer.java:1239-1249`, `:733-742`, `:317-329` | `windowCleanup`/`closeWindowImp`/cleanup fatal: `setVisible(false)` dan `dispose()` lewat EDT dengan guard null |
+| `controllers/RenderManager.java:2000-2003`, `:2132-2135` | guard null pada hit-test drag dan `setResizable` |
+
+**Kenapa `invokeLater`, bukan `invokeAndWait`:** EDT bisa sedang memblokir
+RenderThread lewat `Future.get()` pada hasil render offscreen
+(`ui/ExampleBox.java:472`, `ui/GraphicBox.java:135`). Bila RenderThread balik
+memblokir EDT dengan `invokeAndWait`, pasangan itu deadlock sempurna. Dengan
+`invokeLater` tidak ada blok baru; konsekuensinya `getAWTFrameRef()` boleh null
+selama beberapa milidetik setelah `createWindow`, dan itu ditanggung oleh guard
+null di atas plus sifat "sembuh sendiri" pemanggilnya (`updateViewSizeLocation`
+`GUIFrame.java:4144-4146` melewati frame null dan mencoba lagi tick berikutnya;
+`setResizable` idempoten per tick).
+
+Urutan tetap deterministik: message queue RenderThread FIFO dan antrian EDT FIFO,
+jadi runnable konstruksi selalu mendahului runnable attach/setVisible milik
+`createWindowImp`, dan keduanya mendahului `setVisible(false)`/`dispose` teardown
+bila pesan hide/close menyusul.
+
+### Verifikasi Fase 3 (sandbox, tanpa JDK)
+
+| Pemeriksaan | Hasil |
+|---|---|
+| Parse seluruh `.java` | **610/610 lolos** |
+| Analisis urutan thread manual (FIFO message queue + FIFO EDT) untuk skenario create→hide, create→close, hide→close, hide→show, shutdown saat hidden | tidak ada kebocoran frame, tidak ada runnable teardown yang mendahului konstruksi |
+| Audit deadlock: semua jalur EDT→RenderThread yang memblokir (`Future.get` di ExampleBox/GraphicBox) vs jalur RenderThread→EDT | **nol** `invokeAndWait` baru dari RenderThread; yang lama (`RenderManager:353`, `:570`) berasal dari thread lain, tidak diubah |
+| Audit call site `getAWTFrameRef()`/`getAWTFrame()` | semua yang bisa mencapai frame-null kini guard atau sudah null-safe sebelumnya |
+
+**Belum dikompilasi dan belum dijalankan.** Checklist uji di Debian ada di bagian
+*Status verifikasi build* bawah.
+
+---
+
 ## Yang **tidak** diubah (penting untuk cherry-pick)
 
 - Nama paket tetap `com.jaamsim.*` dan `Main-Class` tetap
@@ -417,5 +499,29 @@ Verifikasi sandbox: `build.xml` well-formed, **0** `if`/`unless` di luar
 menunjukkan urutan eksekusi yang benar — `clean-classes` selalu jalan sebelum
 `compile-main`, dan dilewati hanya bila `incremental` diset.
 
-Yang **masih** belum terverifikasi di mesin Debian: tampilan GTK sampai Control
-Panel utuh setelah rebuild bersih, dan `ant test`.
+Build ketiga (2026-12-09, setelah Fase 2 + perbaikan `build.xml`) menampilkan
+aplikasi **utuh**: Control Panel + menu + toolbar, Model Builder, Object Selector,
+Input Editor, Output Viewer, dan View 3D yang merender grid + sumbu — semua sesuai
+`default.cfg:17-20,39`. Jadi terverifikasi: pembentukan jar, `ant run`, look and
+feel GTK aktif sampai UI lengkap, dan pipeline JOGL/NEWT sehat di bawah GTK L&F
+(tidak ada artefak pada kanvas 3D). Dua `Gtk-WARNING` `'overflow' is not a valid
+property name` tetap ada dan tetap kosmetik (parser CSS tema Debian).
+
+### Checklist uji Fase 3 di Debian
+
+Fase 3 mengubah threading dan arti hide/show View, jadi yang perlu dicoba:
+
+1. `ant rebuild && ant run` — window View1 muncul normal (tidak kedip/hilang).
+2. Menu **Views**: matikan lalu nyalakan lagi centang View1 beberapa kali — harus
+   muncul/hilang mulus tanpa exception di log dan tanpa window ganda.
+3. Minimize (iconify) Control Panel lalu kembalikan — View harus kembali utuh,
+   dan log tidak berisi `View window created` baru untuk View yang sama
+   (bukti hide tidak lagi membongkar context GL).
+4. Tutup View1 lewat tombol X — harus tertulis `ShowWindow FALSE` (perilaku lama
+   tetap), lalu nyalakan lagi dari menu Views.
+5. Drag entitas dari Model Builder ke View, dan screenshot/preview palette
+   (ExampleBox lewat menu File) — dua jalur yang berinteraksi dengan EDT.
+6. `ant test`.
+
+Bila ada gejala aneh, catat apakah muncul saat show/hide (Bagian 3.1) atau saat
+window pertama lahir (Bagian 3.2) — itu memisahkan dua paruh Fase 3.

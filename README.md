@@ -10,9 +10,11 @@ interaktif. Source upstream di-vendor apa adanya di repo ini (bukan submodule);
 rincian versi, lisensi, dan apa saja yang dibuang ada di [`UPSTREAM.md`](UPSTREAM.md).
 
 **Status:** Fase 0 (fork + vendor + bersihkan artefak non-Linux), Fase 1
-(penyesuaian desktop Linux), dan Fase 2 (hapus lapisan koreksi OS `OSFix`) selesai.
+(penyesuaian desktop Linux), Fase 2 (hapus lapisan koreksi OS `OSFix`), dan Fase 3
+(prasyarat threading: hide ≠ destroy + konstruksi AWT di EDT) selesai. Aplikasi
+sudah terverifikasi berjalan utuh di Debian dengan look and feel GTK.
 Arsitektur windowing (Control Panel + 7 tool window terpisah + N View) **belum diubah**;
-yang sudah dipangkas baru lapisan koreksi border OS. Rencana single-window bertab ada di
+rencana single-window bertab ada di
 [`docs/jaamsim-ui-windowing-map.md`](docs/jaamsim-ui-windowing-map.md).
 
 ---
