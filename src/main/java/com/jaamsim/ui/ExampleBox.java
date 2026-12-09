@@ -380,12 +380,12 @@ public class ExampleBox extends JDialog {
 		nodeList.add(root);
 		DefaultMutableTreeNode node = root;
 		for (String subfolderLabel : ex.subfolderLabels) {
-			node = ObjectSelector.getNodeFor_In(subfolderLabel, node);
+			node = ObjectSelectorPanel.getNodeFor_In(subfolderLabel, node);
 			if (node == null)
 				return null;
 			nodeList.add(node);
 		}
-		node = ObjectSelector.getNodeFor_In(ex.modelName, node);
+		node = ObjectSelectorPanel.getNodeFor_In(ex.modelName, node);
 		if (node == null)
 			return null;
 		nodeList.add(node);
