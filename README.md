@@ -1,5 +1,7 @@
 # NyamSiim
 
+> COPYCAT of JAAMSIM
+
 JaamSim yang dipersonalkan untuk **Debian**, pemakaian pribadi, target desktop.
 
 NyamSiim adalah fork dari [JaamSim](https://github.com/jaamsim/jaamsim) —
