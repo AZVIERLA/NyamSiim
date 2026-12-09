@@ -65,7 +65,34 @@ limitations under the License.
     </not>
   </condition>
 
-  <target name="compile" depends="compile-main,compile-java25,notice-java25-skipped"/>
+  <!-- NyamSiim: <javac> Ant hanya membandingkan timestamp file sumber vs .class,
+       jadi file yang TIDAK berubah tidak ikut dikompilasi ulang, dan .class dari
+       file sumber yang DIHAPUS tetap tertinggal di build/classes. Keduanya
+       berbahaya saat signature atau superclass berubah. Kasus nyata (Fase 2,
+       2026-12-09): FrameBox.getSizePosAdapter(OSFixJFrame,...) menjadi
+       (JFrame,...); EntityPallet.java tidak berubah sehingga EntityPallet.class
+       yang basi tetap memanggil signature lama dan JVM menolaknya:
+
+         java.lang.VerifyError: Bad type on operand stack
+         com/jaamsim/ui/EntityPallet.<init>()V @191: invokestatic
+         Type 'com/jaamsim/ui/EntityPallet' is not assignable to
+           'com/jaamsim/ui/OSFixJFrame'
+
+       Karena itu compile-main dan compile-test selalu mengosongkan output lebih
+       dulu (default AMAN). Untuk build cepat saat hanya ISI method yang berubah:
+       ant jar -Dincremental=true. Setelah pull yang mengubah signature,
+       superclass, atau menghapus file: ant rebuild. -->
+  <target name="clean-classes" unless="incremental">
+    <delete dir="${class.dir}" quiet="true"/>
+    <delete dir="${class25.dir}" quiet="true"/>
+  </target>
+
+  <target name="notice-incremental" if="incremental">
+    <echo message="NyamSiim: build INCREMENTAL - class dari file yang tidak berubah tidak dikompilasi ulang, dan class yatim tidak dibersihkan. Aman hanya bila tidak ada perubahan signature/superclass/file dihapus; selain itu jalankan 'ant rebuild'."/>
+  </target>
+
+  <target name="compile"
+          depends="clean-classes,notice-incremental,compile-main,compile-java25,notice-java25-skipped"/>
 
   <target name="compile-main">
     <mkdir dir="${class.dir}"/>
@@ -105,7 +132,11 @@ limitations under the License.
     <echo message="NyamSiim: JDK ${ant.java.version} terdeteksi - kelas src/main/java25 dilewati (butuh JDK 25+)"/>
   </target>
 
-  <target name="compile-test" depends="jar">
+  <target name="clean-testclasses" unless="incremental">
+    <delete dir="${testclass.dir}" quiet="true"/>
+  </target>
+
+  <target name="compile-test" depends="clean-testclasses,jar">
     <mkdir dir="${testclass.dir}"/>
 
     <javac srcdir="${testsrc.dir}" destdir="${testclass.dir}"
@@ -123,6 +154,11 @@ limitations under the License.
       <fileset dir="${testsrc.dir}"/>
     </jar>
   </target>
+
+  <!-- Bangun ulang dari nol: wajib setelah perubahan signature/superclass atau
+       setelah menghapus file sumber. -->
+  <target name="rebuild" depends="clean,jar"
+          description="Hapus seluruh build/ lalu bangun jar dari nol"/>
 
   <target name="test" depends="compile-test">
     <junit>

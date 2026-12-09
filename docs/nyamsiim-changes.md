@@ -47,7 +47,7 @@ Dihapus (6 file): semua natives `windows-amd64`, `macosx-universal`,
 `make/JS64.exe4j` (konfigurasi exe4j, pembuat `.exe` Windows) dan
 `make/JaamSim-48px.ico` tidak dipakai lagi.
 
-### F0.4 `build.xml` — 171 → 156 → 182 baris
+### F0.4 `build.xml` — 171 → 156 → 182 → 219 baris
 
 | Perubahan | Detail |
 |---|---|
@@ -61,8 +61,12 @@ Dihapus (6 file): semua natives `windows-amd64`, `macosx-universal`,
 | `ver.major` / `ver.minor` | **tidak diubah** (`2026` / `09`) — sengaja, agar versi tetap menunjukkan basis upstream |
 | `Main-Class`, `release="17"`, `release="25"`, multi-release manifest | **tidak diubah** |
 
-Target yang tersedia sekarang: `clean`, `compile`, `compile-test`, `test`,
-`jar` (default), `run`.
+| target `rebuild` | **baru** — `clean` + `jar`; wajib setelah pull yang mengubah signature/superclass atau menghapus file sumber |
+| `clean-classes`, `clean-testclasses`, `notice-incremental` | **baru** — lihat *Build kedua* di bawah: `compile-main`/`compile-test` kini **selalu** mengosongkan output lebih dulu (default aman), kecuali `-Dincremental=true` |
+
+Target yang tersedia sekarang: `clean`, `compile`, `compile-main`,
+`compile-java25`, `notice-java25-skipped`, `clean-classes`, `clean-testclasses`,
+`notice-incremental`, `compile-test`, `test`, `jar` (default), `run`, `rebuild`.
 
 ### F0.5 File baru non-source
 
@@ -357,9 +361,61 @@ Verifikasi perbaikan di sandbox (Ant tetap tidak tersedia di sini):
 | Semua nama target yang dirujuk `depends` ada; `default="jar"` ada | lolos |
 | Simulasi semantik Ant (depends + if/unless + satu-target-sekali) untuk `${ant.java.version}` = 1.8, 11, 17, 21, 24, 25, 26 | `compile-java25` hanya jalan pada 25/26; `notice-java25-skipped` hanya pada ≤24 |
 
-Fase 2 (penghapusan `OSFix`) dikerjakan **setelah** build pertama itu, jadi
-belum ikut terkompilasi; verifikasinya ada di bagian Fase 2 di atas.
+### Build kedua di mesin Debian (2026-12-09): `ant jar && ant run` setelah Fase 2
 
-Yang **masih** belum terverifikasi di mesin Debian: `ant jar` sampai selesai
-(pembentukan jar), `ant run`, `ant test`, kompilasi perubahan Fase 2, dan uji
-visual look and feel GTK.
+Bug Ant di atas sudah diperbaiki, jadi kali ini **`ant jar` selesai dan `ant run`
+benar-benar menjalankan aplikasi**. Yang tersisa di log:
+
+```
+run:
+    [java] (java:33020): Gtk-WARNING **: Theme parsing error: gtk.css:73:10:
+                          'overflow' is not a valid property name
+    [java] Exception in thread "AWT-EventQueue-0" java.lang.VerifyError: Bad type on operand stack
+    [java]   Location: com/jaamsim/ui/EntityPallet.<init>()V @191: invokestatic
+    [java]   Reason:   Type 'com/jaamsim/ui/EntityPallet' (current frame, stack[1])
+    [java]             is not assignable to 'com/jaamsim/ui/OSFixJFrame'
+    [java]   Current Frame:
+    [java]     locals: { 'com/jaamsim/ui/EntityPallet', 'java/awt/dnd/DragSource' }
+    [java]     stack:  { 'EntityPallet', 'EntityPallet', 'String', 'String' }
+```
+
+Tiga hal bisa dipastikan dari log itu:
+
+1. **Pembentukan jar dan `ant run` TERVERIFIKASI.** JVM fork, kelas utama
+   `com.jaamsim.ui.GUIFrame` termuat, dan look and feel GTK benar-benar dipakai —
+   `Gtk-WARNING` itu berasal dari parser CSS tema Debian (`overflow` adalah
+   properti GTK 4, sedangkan Java memakainya lewat GTK 3). **Kosmetik, bukan
+   kesalahan NyamSiim**, dan justru bukti D1 bekerja: GTK aktif, bukan Metal.
+2. **Kegagalannya bukan bug kode Fase 2, melainkan class basi.** `<javac>` Ant
+   hanya membandingkan timestamp *file sumber* vs `.class`. Fase 2 mengubah
+   `FrameBox.java` dan `GUIFrame.java` saja, jadi `EntityPallet.class` (dan enam
+   subclass `FrameBox` lain) **tidak dikompilasi ulang** — isinya masih bytecode
+   lama yang memanggil `FrameBox.getSizePosAdapter(OSFixJFrame, String, String)`
+   dengan `this` sebagai argumen pertama (`EntityPallet.java:66` →
+   `getSizePosAdapter(this, "ModelBuilderSize", "ModelBuilderPos")`).
+   `FrameBox.class` yang baru sudah `extends JFrame`, sehingga verifier menolak:
+   `EntityPallet` bukan lagi `OSFixJFrame`. `OSFixJFrame.class` sendiri masih
+   tertinggal di `build/classes` karena Ant **tidak menghapus** `.class` yang
+   sumbernya sudah dihapus — itulah sebabnya verifier bisa memuat tipe itu dan
+   memberi `VerifyError`, bukan `NoClassDefFoundError`.
+   Bukti pendukung: `locals`/`stack` di frame itu persis `this, DragSource` +
+   `this, String, String`, yaitu call site `EntityPallet` sendiri.
+3. **`ant test` masih belum terverifikasi.**
+
+**Perbaikan permanen di `build.xml`** (bukan sekadar menyuruh `ant clean`):
+`compile` kini `depends="clean-classes,notice-incremental,compile-main,…"` dan
+`compile-test` `depends="clean-testclasses,jar"`, sehingga output **selalu**
+dikosongkan sebelum javac — default aman, mustahil menghasilkan campuran class
+lama/baru. Build cepat tetap tersedia lewat `ant jar -Dincremental=true` (mencetak
+peringatan lewat `notice-incremental`), dan `ant rebuild` = `clean` + `jar`.
+Kedua target baru memakai `if`/`unless` di level `<target>`, jadi tidak
+mengulangi bug `build.xml:84`.
+
+Verifikasi sandbox: `build.xml` well-formed, **0** `if`/`unless` di luar
+`<target>`, semua `depends` ada, dan simulasi semantik Ant untuk 5 skenario
+(`jar` JDK 17, `jar` JDK 25, `jar -Dincremental=true`, `rebuild`, `test`)
+menunjukkan urutan eksekusi yang benar — `clean-classes` selalu jalan sebelum
+`compile-main`, dan dilewati hanya bila `incremental` diset.
+
+Yang **masih** belum terverifikasi di mesin Debian: tampilan GTK sampai Control
+Panel utuh setelah rebuild bersih, dan `ant test`.

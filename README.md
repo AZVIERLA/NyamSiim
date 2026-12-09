@@ -35,9 +35,22 @@ dengan lingkungan grafis.
 
 ```sh
 ant jar          # -> build/jars/NyamSiim2026-09.jar (fat jar, natives Linux di dalamnya)
+ant rebuild      # clean + jar; WAJIB setelah git pull yang mengubah signature/superclass
 ```
 
-Target lain: `clean`, `compile`, `compile-test`, `test`, `jar` (default), `run`.
+`ant jar` **selalu mengompilasi ulang dari nol** (`build/classes` dikosongkan dulu).
+Ini disengaja: `<javac>` Ant hanya membandingkan timestamp sumber vs `.class`, jadi
+build inkremental bisa meninggalkan class basi yang gagal saat verifikasi JVM
+(`VerifyError`) — lihat `docs/nyamsiim-changes.md` bagian *Build kedua*. Untuk
+iterasi cepat saat hanya isi method yang berubah:
+
+```sh
+ant jar -Dincremental=true
+```
+
+Target lain: `clean`, `compile`, `compile-main`, `compile-java25`,
+`notice-java25-skipped`, `clean-classes`, `clean-testclasses`,
+`notice-incremental`, `compile-test`, `test`, `jar` (default), `run`, `rebuild`.
 
 `build/jars/NyamSiim2026-09-bare.jar` juga dihasilkan; varian itu **tidak**
 memuat natives JOGL dan hanya berguna bila `jogl-all.jar` + `gluegen-rt.jar`
@@ -160,20 +173,31 @@ Build pertama sudah dijalankan di Debian (JDK Debian, `javac release="17"`):
   pada `<target>` (`build.xml:84: echo doesn't support the "if" attribute`).
   Pemilihan bersyarat kini dilakukan di level target.
 
-Build itu dijalankan **sebelum** Fase 2, jadi perubahan Fase 2 belum ikut
-terkompilasi — jalankan ulang `ant jar` setelah `git pull`. Perubahan Fase 2
-murni mekanis (ganti tipe superclass `OSFixJFrame` → `JFrame` di dua file, lalu
-buang aritmetika yang bernilai nol di Linux), dan sudah diverifikasi di sandbox:
-610/610 file `.java` lolos parse, nol rujukan `OSFix` tersisa, tidak ada import
-yatim, ctor ketujuh subclass `FrameBox` cocok dengan `JFrame(String)`.
+**Build kedua (setelah Fase 2) sudah dijalankan di Debian dan hasilnya lebih jauh:**
+`ant jar` **selesai** dan `ant run` **benar-benar menjalankan aplikasi** — JVM fork,
+`GUIFrame` termuat, dan **look and feel GTK terbukti aktif** (peringatan
+`Gtk-WARNING ... 'overflow' is not a valid property name` datang dari parser CSS
+tema Debian: `overflow` properti GTK 4 yang dibaca lewat GTK 3 — kosmetik, bukan
+bug NyamSiim, dan justru bukti D1 bekerja).
 
-Yang belum terverifikasi: pembentukan jar sampai selesai, `ant run`, `ant test`,
-kompilasi Fase 2, dan tampilan GTK. Rincian: `docs/nyamsiim-changes.md` bagian
-*Status verifikasi build* dan bagian Fase 2.
+Aplikasi lalu mati dengan `java.lang.VerifyError: Bad type on operand stack …
+'com/jaamsim/ui/EntityPallet' is not assignable to 'com/jaamsim/ui/OSFixJFrame'`.
+**Ini bukan bug kode Fase 2, melainkan class basi:** `<javac>` Ant hanya
+mengkompilasi ulang file yang *timestamp*-nya berubah, jadi `EntityPallet.class`
+masih memakai signature lama `getSizePosAdapter(OSFixJFrame, …)` sementara
+`FrameBox.class` yang baru sudah `extends JFrame`. `OSFixJFrame.class` juga masih
+tertinggal di `build/classes` karena Ant tidak menghapus `.class` yang sumbernya
+sudah dihapus.
 
-Bila ada error, tiga tempat yang paling mungkin adalah blok look and feel di
-`GUIFrame.java`, `NyamSiimPrefs.java`, dan deklarasi superclass di `FrameBox.java`
-/ `GUIFrame.java`.
+Sudah diperbaiki permanen di `build.xml`: `ant jar` kini **selalu** mengosongkan
+`build/classes` (dan `build/testclasses`) sebelum javac, sehingga campuran class
+lama/baru mustahil terjadi. Build cepat tetap ada lewat `ant jar
+-Dincremental=true`, dan `ant rebuild` = `clean` + `jar`.
+
+**Yang perlu Anda jalankan sekarang:** `git pull && ant rebuild && ant run`.
+
+Yang belum terverifikasi: Control Panel utuh setelah rebuild bersih, dan `ant test`.
+Rincian: `docs/nyamsiim-changes.md` bagian *Status verifikasi build* dan Fase 2.
 
 ## Lisensi
 

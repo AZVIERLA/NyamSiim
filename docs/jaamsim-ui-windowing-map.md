@@ -702,7 +702,6 @@ untuk kedua script, launcher diuji gagal rapi tanpa jar, dan `diff -rq` terhadap
 Yang masih belum terverifikasi: pembentukan jar, `ant run`, `ant test`, dan tampilan GTK.
 Rincian: `docs/nyamsiim-changes.md` bagian *Status verifikasi build*.
 
-Build itu dijalankan **sebelum** Fase 2, jadi perubahan Fase 2 belum ikut terkompilasi.
 Di sandbox (tanpa JDK) Fase 2 diverifikasi dengan: 610/610 file `.java` lolos parser
 (612 − 2 file dihapus), `grep -rn "OSFix"` di `src/`/`build.xml`/`packaging/`/`nyamsiim`
 menyisakan nol rujukan kode, tidak ada identifier `fix`/`isWindows` yatim, tidak ada
@@ -710,6 +709,30 @@ import yatim di kedua file yang diubah, `super()`/`super("…")` di `GUIFrame` d
 subclass `FrameBox` cocok dengan ctor `JFrame`, `OSFixJFrame` tidak dipakai sebagai
 tipe variabel/parameter di tempat lain, dan `IntegerVector.addAt(0, i)` dikonfirmasi
 sebagai no-op (`datatypes/IntegerVector.java:147-149`).
+
+**Build kedua (2026-12-09, setelah Fase 2) — tiga kesimpulan penting untuk Fase 3+:**
+
+1. **`ant jar` selesai dan `ant run` menjalankan aplikasi.** Look and feel GTK
+   terbukti aktif (`Gtk-WARNING … 'overflow' is not a valid property name` berasal
+   dari parser CSS tema Debian, bukan dari kode NyamSiim). Jadi D1 terverifikasi
+   sampai tingkat "GTK benar-benar dimuat".
+2. **Aplikasi mati karena class basi, bukan karena kode Fase 2:**
+   `java.lang.VerifyError … 'com/jaamsim/ui/EntityPallet' is not assignable to
+   'com/jaamsim/ui/OSFixJFrame'`. `<javac>` Ant hanya membandingkan timestamp
+   sumber vs `.class`, jadi tujuh subclass `FrameBox` yang memanggil
+   `getSizePosAdapter(this, …)` tidak ikut dikompilasi ulang ketika signature
+   parameternya berubah dari `OSFixJFrame` ke `JFrame`; `OSFixJFrame.class` juga
+   tetap tertinggal di `build/classes` karena Ant tidak menghapus `.class` yang
+   sumbernya dihapus. `build.xml` sudah diperbaiki permanen: `compile` kini
+   `depends="clean-classes,…"` dan `compile-test` `depends="clean-testclasses,jar"`,
+   jadi output selalu dikosongkan sebelum javac (`-Dincremental=true` untuk build
+   cepat, `ant rebuild` untuk bersih total).
+3. **Ini pelajaran langsung untuk Fase 4-6.** Fase-fase itu mengubah signature dan
+   superclass dalam jumlah besar (`FrameBox` → `JPanel`, `RenderWindow` → komponen
+   ringan) dan menghapus file. Setiap perubahan seperti itu **wajib** diikuti build
+   bersih; gejala class basi muncul sebagai `VerifyError`/`NoSuchMethodError`/
+   `AbstractMethodError` saat runtime, bukan sebagai error kompilasi — jadi mudah
+   disalahartikan sebagai bug refactor. `ant test` masih belum terverifikasi.
 
 **Nomor baris di dokumen ini:** semua rujukan `file:baris` pada Bagian 1-13 mengacu pada
 upstream `0165d597`. Setelah Fase 1 + Fase 2 pergeserannya tidak seragam, jadi untuk Fase 3+
