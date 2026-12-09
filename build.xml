@@ -65,7 +65,9 @@ limitations under the License.
     </not>
   </condition>
 
-  <target name="compile">
+  <target name="compile" depends="compile-main,compile-java25,notice-java25-skipped"/>
+
+  <target name="compile-main">
     <mkdir dir="${class.dir}"/>
 
     <javac srcdir="${src.dir}" destdir="${class.dir}"
@@ -78,21 +80,29 @@ limitations under the License.
       <compilerarg value="-Xlint:-serial"/>
     </javac>
 
+    <!-- Dibuat tanpa syarat: target "jar" memakai dir ini sebagai zipfileset
+         META-INF/versions/25/, dan Ant gagal bila dir-nya tidak ada. -->
     <mkdir dir="${class25.dir}"/>
+  </target>
 
-    <echo message="NyamSiim: JDK ${ant.java.version} terdeteksi - kelas src/main/java25 dilewati (butuh JDK 25+)"
-          if="skip.java25"/>
-
+  <!-- Catatan: atribut if/unless HANYA didukung pada <target>. Ant menolak
+       keduanya pada task biasa ("echo doesn't support the if attribute"),
+       kecuali memakai namespace ant:if yang butuh Ant 1.9.1+. Karena itu
+       pemilihan bersyarat dilakukan di level target, bukan di level task. -->
+  <target name="compile-java25" depends="compile-main" unless="skip.java25">
     <javac srcdir="${src25.dir}" destdir="${class25.dir}"
            release="25"
            debug="true"
            debuglevel="lines,source"
            deprecation="on"
            includeantruntime="false"
-           unless="skip.java25"
            classpath="${jogl.lib}:${gluegen.lib}:${class.dir}">
       <compilerarg value="-Xlint:-serial"/>
     </javac>
+  </target>
+
+  <target name="notice-java25-skipped" depends="compile-main" if="skip.java25">
+    <echo message="NyamSiim: JDK ${ant.java.version} terdeteksi - kelas src/main/java25 dilewati (butuh JDK 25+)"/>
   </target>
 
   <target name="compile-test" depends="jar">

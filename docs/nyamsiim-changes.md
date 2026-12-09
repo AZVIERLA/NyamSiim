@@ -57,6 +57,7 @@ Dihapus (6 file): semua natives `windows-amd64`, `macosx-universal`,
 | 8 baris `zipfileset` | dihapus (merujuk natives non-Linux yang sudah dibuang) |
 | target `exe` (15 baris) | dihapus (memanggil `exe4jc`, Windows-only) |
 | target `run` | **baru** — menjalankan hasil build langsung: `ant run` |
+| kompilasi `src/main/java25` | **baru** — target `compile` dipecah jadi `compile-main` + `compile-java25` (`unless="skip.java25"`) + `notice-java25-skipped` (`if="skip.java25"`), dengan `compile` `depends` pada ketiganya. Properti `skip.java25` diset oleh `<condition>`/`<matches>` terhadap `${ant.java.version}`. Tanpa ini `ant jar` **gagal** di Debian karena `release="25"` menuntut JDK 25+ sedangkan JDK Debian umumnya 17/21 |
 | `ver.major` / `ver.minor` | **tidak diubah** (`2026` / `09`) — sengaja, agar versi tetap menunjukkan basis upstream |
 | `Main-Class`, `release="17"`, `release="25"`, multi-release manifest | **tidak diubah** |
 
@@ -122,11 +123,11 @@ persis ke perilaku upstream. Launcher `nyamsiim` meneruskan
 NYAMSIM_JAVA_OPTS="-Dnyamsiim.laf=metal" nyamsiim
 ```
 
-**Catatan risiko:** perubahan ini **belum diuji secara visual** — sandbox
-tempat Fase 0/1 dikerjakan tidak punya JDK, Ant, maupun display. Alasan
-`OSFix.isWindows()` ada di upstream mungkin justru pengalaman buruk dengan GTK
-L&F; perhatikan FIXME HiDPI tepat di bawahnya. Karena itu default bisa
-dikembalikan dengan satu flag tanpa mengubah kode.
+**Catatan risiko:** perubahan ini **sudah lolos kompilasi** di mesin Debian
+(F3.1) tetapi **belum diuji secara visual**. Alasan `OSFix.isWindows()` ada di
+upstream mungkin justru pengalaman buruk dengan GTK L&F; perhatikan FIXME HiDPI
+tepat di bawahnya. Karena itu default bisa dikembalikan dengan satu flag tanpa
+mengubah kode.
 
 ### F1.2 (D2/D3) Preferensi XDG + fallback folder yang waras
 
@@ -163,12 +164,13 @@ disentuh sama sekali: `JaamSimModel.java:1324`,
 `ui/DisplayEntityFactory.java:62`, `:80`, `:93`, `:112`,
 `ui/GraphicBox.java:157`, `:181`.
 
-**Catatan risiko:** class baru ini **belum dikompilasi** (lihat F3). API yang
-dipakai dibatasi pada yang sudah terbukti ada di codebase (`java.io.File`,
-`FileInputStream`/`FileOutputStream` dengan try-with-resources seperti di
-`GLTF/GLTFReader.java:837` dan `controllers/VideoRecorder.java:158`,
-`java.util.prefs.Preferences`, dan `Log.format`/`Log.logLine` dari paket yang
-sama).
+**Catatan risiko:** class baru ini **sudah lolos kompilasi** dengan
+`javac release="17"` di mesin Debian (F3.1); perilakunya saat runtime belum diuji.
+Karena ditulis di sandbox tanpa JDK, API-nya sengaja dibatasi pada yang sudah
+terbukti ada di codebase (`java.io.File`, `FileInputStream`/`FileOutputStream`
+dengan try-with-resources seperti di `GLTF/GLTFReader.java:837` dan
+`controllers/VideoRecorder.java:158`, `java.util.prefs.Preferences`, dan
+`Log.format`/`Log.logLine` dari paket yang sama).
 
 ---
 
@@ -194,8 +196,12 @@ sama).
 
 ## F3. Status verifikasi Fase 0 + Fase 1
 
-Sandbox tidak memiliki JDK, Ant, maupun display, sehingga **`ant jar` belum
-pernah dijalankan** terhadap source ini. Yang sudah diverifikasi di sandbox:
+`ant jar` sudah dijalankan di mesin Debian — hasilnya di **F3.1** di bawah:
+kompilasi Java lolos, satu bug sintaks Ant ditemukan dan diperbaiki.
+
+Sandbox tempat Fase 0+1 ditulis tidak memiliki JDK, Ant, maupun display, jadi
+semua pemeriksaan berikut dilakukan **sebelum** build nyata itu dan tetap
+dicatat apa adanya:
 
 | Pemeriksaan | Hasil |
 |---|---|
@@ -207,5 +213,58 @@ pernah dijalankan** terhadap source ini. Yang sudah diverifikasi di sandbox:
 | `import java.util.prefs.Preferences` masih dipakai di `JaamSimModel.java`? | tidak (import dihapus) |
 | `OSFix` masih dipakai di `GUIFrame.java`? | ya, 6 rujukan — tidak ada import yatim |
 
-Yang **belum** terverifikasi dan wajib dilakukan di mesin Debian: kompilasi,
-`ant test`, dan uji visual look and feel GTK. Perintahnya ada di `README.md`.
+### F3.1 Build pertama di mesin Debian (2026-12-09)
+
+`ant jar` dijalankan pada commit `79ecd8f` dengan JDK Debian. Hasilnya satu
+kegagalan, dan kegagalan itu **bukan** di kode Java:
+
+```
+compile:
+    [mkdir] Created dir: .../build/classes
+    [javac] Compiling 550 source files to .../build/classes
+    [mkdir] Created dir: .../build/classes-25
+
+BUILD FAILED
+build.xml:84: echo doesn't support the "if" attribute
+```
+
+Dua kesimpulan dari log itu:
+
+1. **Kompilasi Java LOLOS.** `[javac] Compiling 550 source files` (= 549 file
+   upstream + `NyamSiimPrefs.java` baru) selesai tanpa error, dan target
+   berikutnya (`[mkdir] classes-25`, `build.xml:81`) sempat berjalan sebelum
+   build gagal di baris 84. Jadi perubahan Fase 1 — blok look and feel di
+   `GUIFrame.java`, `selectLookAndFeelClass()`, `NyamSiimPrefs.java`, delegasi
+   `JaamSimModel.getPreferenceFolder`/`setPreferenceFolder`, dan penghapusan
+   `import java.util.prefs.Preferences` — **terverifikasi terkompilasi dengan
+   `javac release="17"` di JDK Debian asli.** Deteksi `skip.java25` juga
+   terbukti bekerja (JDK yang dipakai < 25).
+2. **Bug sintaks Ant buatan NyamSiim.** Atribut `if`/`unless` dipakai pada task
+   biasa (`<echo if=...>` baris 83-84 dan `<javac unless=...>` baris 86-95).
+   Ant hanya mendukung `if`/`unless` pada elemen `<target>`; bentuk generik
+   untuk task membutuhkan namespace `ant:if`/`ant:unless` (Ant 1.9.1+). Build
+   mati di `<echo>` sehingga `<javac>` yang juga salah itu belum sempat
+   tercapai — memperbaiki `<echo>` saja akan memindahkan kegagalan ke baris
+   berikutnya.
+
+**Perbaikan (commit sesudah `fc0b105`):** pemilihan bersyarat dipindah ke level
+target, yang didukung semua versi Ant:
+
+| Sebelum | Sesudah |
+|---|---|
+| `<target name="compile">` berisi javac 17, mkdir, `<echo if>`, `<javac unless>` | `<target name="compile" depends="compile-main,compile-java25,notice-java25-skipped"/>` (kosong) |
+| — | `compile-main`: javac `release="17"` + `mkdir ${class25.dir}` tanpa syarat (dipakai `zipfileset` di target `jar`) |
+| `<echo if="skip.java25">` di dalam `compile` | `notice-java25-skipped`: `<target ... if="skip.java25">` |
+| `<javac unless="skip.java25">` di dalam `compile` | `compile-java25`: `<target ... unless="skip.java25">` |
+
+Verifikasi perbaikan di sandbox (Ant tetap tidak tersedia di sini):
+
+| Pemeriksaan | Hasil |
+|---|---|
+| `build.xml` well-formed | lolos |
+| Skrip pemindai atribut `if`/`unless` di seluruh `build.xml` | **0** di luar `<target>` (2 di `<target>`, aman) |
+| Semua nama target yang dirujuk `depends` ada; `default="jar"` ada | lolos |
+| Simulasi semantik Ant (depends + if/unless + satu-target-sekali) untuk `${ant.java.version}` = 1.8, 11, 17, 21, 24, 25, 26 | `compile-java25` hanya jalan pada 25/26; `notice-java25-skipped` hanya pada ≤24 |
+
+Yang **masih** belum terverifikasi di mesin Debian: `ant jar` sampai selesai
+(pembentukan jar), `ant run`, `ant test`, dan uji visual look and feel GTK.

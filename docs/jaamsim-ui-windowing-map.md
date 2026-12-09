@@ -678,12 +678,18 @@ masih di depan.
 | **7** setop tulis `XxxPos`/`XxxSize`; tab dideklarasikan di `default.cfg` | belum | `default.cfg:17-22`, `:39` masih utuh sengaja |
 | **8** buang multi-model | belum | opsional |
 
-**Yang perlu diketahui sebelum Fase 2:** sandbox tempat Fase 0+1 dikerjakan tidak punya
-JDK/Ant/display, jadi `ant jar` **belum pernah dijalankan**. Verifikasi yang dilakukan:
-612/612 file `.java` lolos parser Java, `build.xml` well-formed, `sh -n` + `dash -n` untuk
-kedua script, launcher diuji benar-benar gagal secara rapi tanpa jar, dan `diff -rq`
-terhadap upstream memastikan hanya 3 file Java + `build.xml` yang berbeda. Kompilasi dan
-uji visual GTK wajib dilakukan di mesin Debian sebelum lanjut.
+**Yang perlu diketahui sebelum Fase 2:** `ant jar` sudah dijalankan di mesin Debian
+(2026-12-09). Hasilnya: **kompilasi Java lolos** — 550 file (549 upstream + `NyamSiimPrefs.java`)
+terkompilasi dengan `javac release="17"`, termasuk seluruh perubahan Fase 1, dan deteksi
+`skip.java25` terbukti bekerja. Satu bug sintaks Ant ditemukan: atribut `if`/`unless` pernah
+dipakai pada `<echo>` dan `<javac>`, padahal Ant hanya mendukungnya pada `<target>`
+(`build.xml:84: echo doesn't support the "if" attribute`); sudah diperbaiki dengan memindahkan
+pemilihan bersyarat ke level target. Di sandbox (tanpa JDK/Ant/display) verifikasi yang dilakukan:
+612/612 file `.java` lolos parser Java, `build.xml` well-formed + tidak ada `if`/`unless` di luar
+`<target>` + semua `depends` ada + simulasi semantik Ant untuk JDK 1.8–26, `sh -n` + `dash -n`
+untuk kedua script, launcher diuji gagal rapi tanpa jar, dan `diff -rq` terhadap upstream.
+Yang masih belum terverifikasi: pembentukan jar, `ant run`, `ant test`, dan tampilan GTK.
+Rincian: `docs/nyamsiim-changes.md` F3.1.
 
 **Nomor baris di dokumen ini:** semua rujukan `file:baris` pada Bagian 1-13 mengacu pada
 upstream `0165d597`. Setelah Fase 1, `ui/GUIFrame.java` di repo ini bertambah 40 baris

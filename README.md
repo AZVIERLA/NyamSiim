@@ -146,18 +146,24 @@ docs/                                - analisis arsitektur & catatan perubahan
 | [`UPSTREAM.md`](UPSTREAM.md) | Provenance: commit dasar, rilis, lisensi, apa yang dibuang, cara menyambung lagi ke upstream. |
 | [`docs/jaamsim-upstream-README.md`](docs/jaamsim-upstream-README.md) | README JaamSim asli (dipertahankan untuk atribusi). |
 
-## Peringatan: build belum diverifikasi
+## Status verifikasi build
 
-Fase 0 dan Fase 1 dikerjakan di sandbox yang **tidak memiliki JDK maupun Ant**,
-sehingga `ant jar` belum pernah dijalankan terhadap source ini. Yang sudah
-diverifikasi di sandbox: seluruh 612 file `.java` lolos parser Java,
-`build.xml` well-formed, launcher lolos `sh -n`/`dash -n` dan gagal secara rapi
-saat jar belum ada, serta `diff` terhadap upstream hanya menyentuh 3 file Java
-+ `build.xml`. Rincian: `docs/nyamsiim-changes.md` bagian F3.
+Build pertama sudah dijalankan di Debian (JDK Debian, `javac release="17"`):
 
-**Build pertama di mesin Debian wajib dilakukan sebelum memakai aplikasi ini.**
-Bila ada error kompilasi, kemungkinan besar berasal dari dua perubahan Fase 1
-(`GUIFrame.java` blok look and feel, dan `NyamSiimPrefs.java`).
+- **Kompilasi Java lolos** — 550 file (549 dari upstream + `NyamSiimPrefs.java`),
+  termasuk seluruh perubahan Fase 1: blok look and feel di `GUIFrame.java`,
+  `selectLookAndFeelClass()`, `NyamSiimPrefs.java`, dan delegasi dua method
+  `JaamSimModel`. Deteksi `skip.java25` juga terbukti bekerja.
+- Satu bug sintaks Ant ditemukan dan sudah diperbaiki: atribut `if`/`unless`
+  pernah dipakai pada `<echo>` dan `<javac>`, padahal Ant hanya mendukungnya
+  pada `<target>` (`build.xml:84: echo doesn't support the "if" attribute`).
+  Pemilihan bersyarat kini dilakukan di level target.
+
+Yang belum terverifikasi: pembentukan jar sampai selesai, `ant run`, `ant test`,
+dan tampilan GTK. Rincian: `docs/nyamsiim-changes.md` bagian F3.1.
+
+Bila ada error, dua tempat yang paling mungkin adalah blok look and feel di
+`GUIFrame.java` dan `NyamSiimPrefs.java`.
 
 ## Lisensi
 
