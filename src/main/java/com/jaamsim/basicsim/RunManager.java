@@ -104,7 +104,7 @@ public class RunManager {
 						trc = new EventTracer(evtName);
 					}
 					else if (simulation.isEventViewerVisible() && GUIFrame.getInstance() != null) {
-						trc = EventViewer.getInstance();
+						trc = EventViewer.getInstance().getTraceListener();
 					}
 				}
 				catch (Exception e) {
