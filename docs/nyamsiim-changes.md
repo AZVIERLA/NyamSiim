@@ -370,6 +370,15 @@ Aturan tambahan yang dipakai saat ekstraksi:
   dengan rujukan target statis + method `release()` yang dipanggil shell dari
   `dispose()`, agar semantics "instance mati = tidak menulis lagi" bertahan.
 - Satu subclass = satu commit, aplikasi wajib tetap jalan di tiap commit.
+- **Panel mewarisi `JPanel`, bukan `FrameBox`**, sehingga anggota static/protected
+  `FrameBox` (`colRenderer`, `boldFont`, `TABLE_SELECT`, `fitTableToLastColumn`)
+  harus diakses terkualifikasi `FrameBox.x`. Nama sederhana dulu resolusi hanya
+  karena kelas konten bersarang di dalam subclass `FrameBox` (ruang lingkup
+  pewarisan); akses paket tidak membuat nama sederhana terlihat. Ini error
+  kompilasi pertama Fase 4 (`PropertyBoxPanel.java:223: cannot find symbol
+  colRenderer`, build Debian setelah commit pilot) - sudah diperbaiki dan jadi
+  aturan tetap untuk lima ekstraksi sisa (`OutputBox` 3 pemakaian, `EditBox` 2,
+  `EventViewer` 7).
 
 ### Status per subclass
 
@@ -388,6 +397,7 @@ Aturan tambahan yang dipakai saat ekstraksi:
 | Pemeriksaan | Hasil |
 |---|---|
 | Parse seluruh `.java` | lolos semua (jumlah file bertambah 2 per commit panel) |
+| Build Debian setelah commit pilot | satu error `cannot find symbol colRenderer` di `PropertyBoxPanel` (lihat aturan terkualifikasi di atas); sesudah perbaikan, wajib `ant rebuild` ulang |
 | Permukaan eksternal tiap subclass yang sudah diekstrak | tidak berubah: pemanggil luar hanya memakai `getInstance()` + operasi window + static helper yang tetap ada |
 | Sapu karakter non-Indonesia/asing di source dan dokumen | bersih |
 

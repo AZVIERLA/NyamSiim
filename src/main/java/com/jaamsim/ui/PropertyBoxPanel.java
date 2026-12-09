@@ -220,7 +220,10 @@ private static class PropertyTable extends JTable {
 	PropertyTable(TableModel model) {
 		super(model);
 
-		setDefaultRenderer(Object.class, colRenderer);
+		// NyamSiim: panel tidak mewarisi FrameBox, jadi anggota static-nya
+		// (colRenderer dkk.) harus diakses terkualifikasi - nama sederhana
+		// dulu terlihat hanya karena tabel bersarang di subclass FrameBox.
+		setDefaultRenderer(Object.class, FrameBox.colRenderer);
 
 		getColumnModel().getColumn(0).setWidth(col1Width);
 		getColumnModel().getColumn(1).setWidth(col2Width);
