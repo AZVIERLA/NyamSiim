@@ -50,7 +50,8 @@ ant jar -Dincremental=true
 
 Target lain: `clean`, `compile`, `compile-main`, `compile-java25`,
 `notice-java25-skipped`, `clean-classes`, `clean-testclasses`,
-`notice-incremental`, `compile-test`, `test`, `jar` (default), `run`, `rebuild`.
+`notice-incremental`, `compile-test`, `compile-test-fast`, `test`,
+`test-fast`, `jar` (default), `run`, `rebuild`.
 
 `build/jars/NyamSiim2026-09-bare.jar` juga dihasilkan; varian itu **tidak**
 memuat natives JOGL dan hanya berguna bila `jogl-all.jar` + `gluegen-rt.jar`
@@ -82,8 +83,8 @@ Yang dipasang: jar ke `~/.local/share/nyamsiim/`, launcher ke
 `~/.local/share/icons/hicolor/128x128/apps/`. Pastikan `~/.local/bin` ada di
 `PATH`. Untuk pemasangan sistem: `sudo PREFIX=/usr/local packaging/install.sh`.
 
-Setelah itu NyamSiim muncul di menu aplikasi dan bisa dipakai sebagai pembuka
-file `.cfg`.
+Setelah itu NyamSiim muncul di menu aplikasi (`Exec` diarahkan langsung ke
+binary terpasang) dan menerima argumen file `.cfg`.
 
 ## Opsi khusus NyamSiim
 
@@ -123,19 +124,22 @@ terbuka di tempat yang tidak berguna.
 NyamSiim menyimpannya di **`~/.config/nyamsiim/preferences.properties`**
 (mengikuti `$XDG_CONFIG_HOME`), tetap membaca nilai lama di `java.util.prefs`
 sebagai fallback agar preferensi lama tidak hilang, dan memakai
-**`$XDG_DOCUMENTS_DIR`** → `~/Documents` → `$HOME` sebagai fallback folder.
+**`$XDG_DOCUMENTS_DIR`** (env var atau `~/.config/user-dirs.dirs`) →
+`~/Documents` → `$HOME` sebagai fallback folder.
 Implementasinya: `src/main/java/com/jaamsim/basicsim/NyamSiimPrefs.java`.
 
 ## Test
 
 ```sh
-ant test
+ant test                              # build jar + jalankan seluruh suite test
+ant test-fast -Dincremental=true      # iterasi cepat tanpa mempaket ulang fat JAR
 ```
 
-62 file test diwarisi dari upstream (probability, math, video, events, input,
-dan lain-lain). **Tidak ada test untuk lapisan UI** — 0 dari 61 file test
-menyentuh `ui`/`render`/`controllers`. Membuat harness UI adalah prasyarat
-Fase 3; lihat `docs/jaamsim-ui-windowing-map.md` Bagian 13.5.
+63 file test (`62` dari upstream termasuk `Test0001.cfg` +
+`TestNyamSiimPrefs.java` untuk preferensi XDG). **Tidak ada test untuk
+lapisan UI** — 0 file test menyentuh `ui`/`render`/`controllers`. Membuat
+harness UI adalah prasyarat Fase 3; lihat `docs/jaamsim-ui-windowing-map.md`
+Bagian 13.5.
 
 ## Struktur repo
 
@@ -196,7 +200,9 @@ lama/baru mustahil terjadi. Build cepat tetap ada lewat `ant jar
 
 **Yang perlu Anda jalankan sekarang:** `git pull && ant rebuild && ant run`.
 
-Yang belum terverifikasi: Control Panel utuh setelah rebuild bersih, dan `ant test`.
+Yang belum terverifikasi: Control Panel utuh secara visual pada runtime GTK
+(di luar lingkungan headless/CLI); unit test `ant test` / `ant test-fast`
+sudah terverifikasi lulus **195/195** (`Failures: 0, Errors: 0, Skipped: 0`).
 Rincian: `docs/nyamsiim-changes.md` bagian *Status verifikasi build* dan Fase 2.
 
 ## Lisensi

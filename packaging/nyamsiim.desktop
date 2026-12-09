@@ -8,5 +8,6 @@ Exec=nyamsiim %f
 Icon=nyamsiim
 Terminal=false
 StartupNotify=true
+StartupWMClass=com-jaamsim-ui-GUIFrame
 Categories=Science;Education;
 Keywords=simulation;discrete-event;jaamsim;nyamsiim;

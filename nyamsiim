@@ -11,7 +11,14 @@
 
 set -eu
 
-SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+SCRIPT_PATH=$0
+if command -v readlink >/dev/null 2>&1; then
+	RESOLVED=$(readlink -f -- "$0" 2>/dev/null || true)
+	if [ -n "$RESOLVED" ]; then
+		SCRIPT_PATH=$RESOLVED
+	fi
+fi
+SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$SCRIPT_PATH")" && pwd)
 
 # Folder tempat jar dicari, berurutan.
 SEARCH_DIRS="
@@ -24,17 +31,22 @@ $HOME/.local/share/nyamsiim
 find_jar() {
 	# Nama jar mengikuti versi di build.xml (NyamSiim<ver>.jar). Varian
 	# "-bare" tidak memuat natives JOGL dan "-test" bukan aplikasi, jadi
-	# keduanya dilewati.
+	# keduanya dilewati. Di dalam satu folder, pilih kecocokan terakhir
+	# (versi terbaru secara leksikografis).
 	for dir in $SEARCH_DIRS; do
+		latest=""
 		for jar in "$dir"/NyamSiim*.jar; do
 			if [ -f "$jar" ]; then
 				case "$jar" in
 					*-bare.jar|*-test.jar) continue ;;
 				esac
-				printf '%s' "$jar"
-				return 0
+				latest=$jar
 			fi
 		done
+		if [ -n "$latest" ]; then
+			printf '%s' "$latest"
+			return 0
+		fi
 	done
 	return 1
 }
@@ -59,5 +71,6 @@ fi
 
 JAVA_BIN=${JAVA:-java}
 
-# NYAMSIM_JAVA_OPTS sengaja tidak dikutip agar bisa memuat lebih dari satu opsi.
-exec "$JAVA_BIN" ${NYAMSIM_JAVA_OPTS:-} -jar "$JAR" "$@"
+# NYAMSIM_JAVA_OPTS sengaja tidak dikutip agar bisa memuat lebih dari satu opsi
+# dan ditempatkan setelah default sehingga dapat menimpanya bila diperlukan.
+exec "$JAVA_BIN" -Dsun.java2d.uiScale.enabled=true ${NYAMSIM_JAVA_OPTS:-} -jar "$JAR" "$@"

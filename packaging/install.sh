@@ -45,10 +45,23 @@ echo "  jar     : $JAR"
 
 mkdir -p "$SHARE" "$BIN" "$APPS" "$ICONDIR"
 
+# Hapus jar versi lama agar tidak menumpuk di folder share
+for old_jar in "$SHARE"/NyamSiim*.jar; do
+	[ -e "$old_jar" ] && rm -f -- "$old_jar"
+done
+
 cp "$JAR" "$SHARE/"
 cp "$REPO_DIR/nyamsiim" "$BIN/nyamsiim"
 chmod +x "$BIN/nyamsiim"
-cp "$REPO_DIR/packaging/nyamsiim.desktop" "$APPS/"
+# Tulis path penuh launcher ke .desktop agar tetap jalan meski $BIN tidak ada di PATH sesi grafis
+{
+	while IFS= read -r line; do
+		case "$line" in
+			Exec=*) printf 'Exec=%s %%f\n' "$BIN/nyamsiim" ;;
+			*) printf '%s\n' "$line" ;;
+		esac
+	done < "$REPO_DIR/packaging/nyamsiim.desktop"
+} > "$APPS/nyamsiim.desktop"
 cp "$REPO_DIR/packaging/nyamsiim.png" "$ICONDIR/nyamsiim.png"
 
 # Perbarui cache desktop bila tools-nya ada (opsional)

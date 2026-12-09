@@ -161,11 +161,42 @@ limitations under the License.
           description="Hapus seluruh build/ lalu bangun jar dari nol"/>
 
   <target name="test" depends="compile-test">
-    <junit>
+    <junit fork="true" haltonfailure="true" haltonerror="true">
       <classpath>
         <pathelement location="jar/junit-platform-console-standalone-6.1.2.jar"/>
         <pathelement location="${jars.dir}/${exe_prefix}${ver}.jar"/>
         <pathelement location="${jars.dir}/${exe_prefix}${ver}-test.jar"/>
+      </classpath>
+      <formatter type="plain"/>
+      <test name="com.jaamsim.AllTests" todir="${build.dir}"/>
+    </junit>
+  </target>
+
+  <!-- NyamSiim: jalur test cepat tanpa mempaket ulang fat JAR 18 MB -->
+  <target name="compile-test-fast" depends="clean-testclasses,compile">
+    <mkdir dir="${testclass.dir}"/>
+    <javac srcdir="${testsrc.dir}" destdir="${testclass.dir}"
+           release="17"
+           debug="true"
+           debuglevel="lines,source"
+           deprecation="on"
+           includeantruntime="false"
+           classpath="${jogl.lib}:${gluegen.lib}:${class.dir}:jar/junit-platform-console-standalone-6.1.2.jar">
+      <compilerarg value="-Xlint:-serial"/>
+    </javac>
+  </target>
+
+  <target name="test-fast" depends="compile-test-fast"
+          description="Jalankan suite test tanpa mempaket ulang fat JAR (gabungkan dengan -Dincremental=true untuk iterasi tercepat)">
+    <junit fork="true" haltonfailure="true" haltonerror="true">
+      <classpath>
+        <pathelement location="jar/junit-platform-console-standalone-6.1.2.jar"/>
+        <pathelement location="${class.dir}"/>
+        <pathelement location="${res.dir}"/>
+        <pathelement location="${testclass.dir}"/>
+        <pathelement location="${testsrc.dir}"/>
+        <pathelement location="${jogl.lib}"/>
+        <pathelement location="${gluegen.lib}"/>
       </classpath>
       <formatter type="plain"/>
       <test name="com.jaamsim.AllTests" todir="${build.dir}"/>

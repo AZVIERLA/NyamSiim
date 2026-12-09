@@ -19,10 +19,16 @@
  */
 package com.jaamsim.basicsim;
 
+import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.AtomicMoveNotSupportedException;
+import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
 import java.util.Properties;
 import java.util.prefs.Preferences;
 
@@ -111,11 +117,19 @@ public class NyamSiimPrefs {
 	public static synchronized void setFolder(String key, String path) {
 		ensureLoaded();
 
-		if (path == null)
+		if (path == null || path.equals(props.getProperty(key)))
 			return;
 
 		props.setProperty(key, path);
 		store();
+	}
+
+	/**
+	 * Menghapus cache in-memory; hanya dipakai oleh unit test.
+	 */
+	static synchronized void resetForTesting() {
+		props.clear();
+		loaded = false;
 	}
 
 	/**
@@ -129,7 +143,8 @@ public class NyamSiimPrefs {
 
 	/**
 	 * Folder tempat model dicari secara default: $XDG_DOCUMENTS_DIR, lalu
-	 * ~/Documents bila ada, lalu $HOME.
+	 * entri XDG_DOCUMENTS_DIR di user-dirs.dirs, lalu ~/Documents bila ada,
+	 * lalu $HOME.
 	 */
 	public static File getDefaultModelFolder() {
 		String env = System.getenv("XDG_DOCUMENTS_DIR");
@@ -140,11 +155,55 @@ public class NyamSiimPrefs {
 		}
 
 		File home = getUserHome();
+		File userDirsFile = new File(xdgFolder("XDG_CONFIG_HOME", ".config"), "user-dirs.dirs");
+		File configuredDocs = parseUserDirsDocuments(userDirsFile, home);
+		if (configuredDocs != null && configuredDocs.isDirectory())
+			return configuredDocs;
+
 		File documents = new File(home, "Documents");
 		if (documents.isDirectory())
 			return documents;
 
 		return home;
+	}
+
+	/**
+	 * Membaca nilai XDG_DOCUMENTS_DIR dari file ~/.config/user-dirs.dirs
+	 * (mengikuti xdg-user-dirs di Debian).
+	 */
+	static File parseUserDirsDocuments(File userDirsFile, File home) {
+		if (userDirsFile == null || !userDirsFile.isFile())
+			return null;
+
+		try (BufferedReader reader = new BufferedReader(
+				new InputStreamReader(new FileInputStream(userDirsFile), StandardCharsets.UTF_8))) {
+			String line;
+			while ((line = reader.readLine()) != null) {
+				String trimmed = line.trim();
+				if (trimmed.isEmpty() || trimmed.startsWith("#"))
+					continue;
+				if (!trimmed.startsWith("XDG_DOCUMENTS_DIR="))
+					continue;
+
+				String raw = trimmed.substring("XDG_DOCUMENTS_DIR=".length()).trim();
+				if (raw.length() >= 2 && ((raw.startsWith("\"") && raw.endsWith("\""))
+						|| (raw.startsWith("'") && raw.endsWith("'")))) {
+					raw = raw.substring(1, raw.length() - 1);
+				}
+				if (raw.equals("$HOME"))
+					return home;
+				if (raw.startsWith("$HOME/"))
+					return new File(home, raw.substring("$HOME/".length()));
+				if (raw.startsWith("${HOME}/"))
+					return new File(home, raw.substring("${HOME}/".length()));
+				if (!raw.isEmpty())
+					return new File(raw);
+			}
+		}
+		catch (IOException e) {
+			return null;
+		}
+		return null;
 	}
 
 	private static File xdgFolder(String envName, String fallbackUnderHome) {
@@ -211,11 +270,29 @@ public class NyamSiimPrefs {
 		}
 
 		File file = getPrefsFile();
-		try (FileOutputStream out = new FileOutputStream(file)) {
-			props.store(out, "NyamSiim preferences - last used folders");
+		File tempFile = null;
+		try {
+			tempFile = File.createTempFile("preferences-", ".tmp", folder);
+			try (FileOutputStream out = new FileOutputStream(tempFile)) {
+				props.store(out, "NyamSiim preferences - last used folders");
+			}
+			try {
+				Files.move(tempFile.toPath(), file.toPath(),
+						StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+			}
+			catch (AtomicMoveNotSupportedException e) {
+				Files.move(tempFile.toPath(), file.toPath(),
+						StandardCopyOption.REPLACE_EXISTING);
+			}
+			tempFile = null;
 		}
 		catch (IOException e) {
 			Log.format("NyamSiim: unable to write preferences to %s%n", file.getPath());
+		}
+		finally {
+			if (tempFile != null && tempFile.exists()) {
+				tempFile.delete();
+			}
 		}
 	}
 }

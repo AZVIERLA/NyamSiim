@@ -11,8 +11,10 @@ yang bisa di-`diff` secara otomatis dan cherry-pick akan mengandalkan daftar ini
 [`jaamsim-ui-windowing-map.md`](jaamsim-ui-windowing-map.md) Bagian 13.4).
 Belum ada perubahan pada arsitektur windowing — itu Fase 2 dan seterusnya.
 
-Ringkasan: **2 file Java diubah, 1 file Java baru, `build.xml` diubah, 12 file
-binary/artefak dihapus, 6 file kemasan & dokumentasi ditambah.**
+Ringkasan: **3 file Java diubah (`GUIFrame`, `JaamSimModel`, `NyamSiimPrefs`),
+1 file Java baru (`NyamSiimPrefs`), 2 file test diubah/ditambah (`AllTests`,
+`TestNyamSiimPrefs`), `build.xml` diubah, 12 file binary/artefak dihapus,
+6+ file kemasan & dokumentasi ditambah.**
 
 ---
 
@@ -66,7 +68,8 @@ Dihapus (6 file): semua natives `windows-amd64`, `macosx-universal`,
 
 Target yang tersedia sekarang: `clean`, `compile`, `compile-main`,
 `compile-java25`, `notice-java25-skipped`, `clean-classes`, `clean-testclasses`,
-`notice-incremental`, `compile-test`, `test`, `jar` (default), `run`, `rebuild`.
+`notice-incremental`, `compile-test`, `compile-test-fast`, `test`,
+`test-fast`, `jar` (default), `run`, `rebuild`.
 
 ### F0.5 File baru non-source
 
@@ -417,5 +420,37 @@ Verifikasi sandbox: `build.xml` well-formed, **0** `if`/`unless` di luar
 menunjukkan urutan eksekusi yang benar — `clean-classes` selalu jalan sebelum
 `compile-main`, dan dilewati hanya bila `incremental` diset.
 
-Yang **masih** belum terverifikasi di mesin Debian: tampilan GTK sampai Control
-Panel utuh setelah rebuild bersih, dan `ant test`.
+Yang **masih** belum terverifikasi: tampilan GTK sampai Control Panel utuh
+secara visual di sesi desktop.
+
+---
+
+## Quick wins — desktop Debian, `NyamSiimPrefs`, build/test (branch `quick-wins`)
+
+1. **`NyamSiimPrefs.java`:**
+   - Menambahkan pembacaan `XDG_DOCUMENTS_DIR` dari `$XDG_CONFIG_HOME/user-dirs.dirs`
+     (`parseUserDirsDocuments`) ketika env var `XDG_DOCUMENTS_DIR` tidak diset,
+     sebelum fallback ke `~/Documents` dan `$HOME`.
+   - `setFolder()` kini melewati penulisan disk bila nilai tidak berubah; `store()`
+     menulis lewat temp file + `Files.move` (`ATOMIC_MOVE` dengan fallback
+     `REPLACE_EXISTING`).
+   - Menambahkan `resetForTesting()` (package-private) untuk isolasi unit test.
+2. **Launcher & kemasan Debian (`nyamsiim`, `packaging/`):**
+   - `nyamsiim`: resolve symlink via `readlink -f`, pilih JAR versi terbaru di
+     `find_jar()`, dan sertakan `-Dsun.java2d.uiScale.enabled=true` sebelum
+     `${NYAMSIM_JAVA_OPTS:-}` (tetap bisa ditimpa lewat env var).
+   - `packaging/nyamsiim.desktop`: tambah `StartupWMClass=com-jaamsim-ui-GUIFrame`.
+   - `packaging/install.sh`: hapus `NyamSiim*.jar` versi lama di `$SHARE` saat
+     install ulang dan tulis `Exec=$BIN/nyamsiim %f` ke `.desktop` terpasang.
+3. **Build & Test (`build.xml`, `AllTests.java`, `TestNyamSiimPrefs.java`):**
+   - Menambahkan `fork="true" haltonfailure="true" haltonerror="true"` pada
+     `<junit>` di `test` dan menambahkan target `compile-test-fast` / `test-fast`
+     tanpa repacking fat JAR 18 MB.
+   - Menambahkan `TestNyamSiimPrefs` (4 test) serta 8 kelas test JUnit 4 upstream
+     yang sebelumnya tidak terdaftar di `AllTests.java` (`TestJSON`,
+     `TestEventListener`, `TestBinomialDistribution`,
+     `TestDiscreteUniformDistribution`, `TestDistributionFunctions`,
+     `TestGeometricDistribution`, `TestNegativeBinomialDistribution`,
+     `TestPoissonDistribution`).
+   - Terverifikasi dengan `ant test-fast -Dincremental=true`: **195/195 test
+     lulus** (`Failures: 0, Errors: 0, Skipped: 0`).
