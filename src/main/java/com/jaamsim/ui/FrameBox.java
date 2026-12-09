@@ -27,6 +27,7 @@ import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
 import java.util.ArrayList;
 
+import javax.swing.JFrame;
 import javax.swing.JTable;
 import javax.swing.UIManager;
 import javax.swing.table.TableCellRenderer;
@@ -41,7 +42,7 @@ import com.jaamsim.controllers.RenderManager;
 import com.jaamsim.datatypes.IntegerVector;
 import com.jaamsim.input.KeywordIndex;
 
-public class FrameBox extends OSFixJFrame {
+public class FrameBox extends JFrame {
 
 	private static final ArrayList<FrameBox> allInstances;
 
@@ -105,7 +106,7 @@ public class FrameBox extends OSFixJFrame {
 		}
 	}
 
-	public static ComponentAdapter getSizePosAdapter(OSFixJFrame frame, String sizeKey, String posKey) {
+	public static ComponentAdapter getSizePosAdapter(JFrame frame, String sizeKey, String posKey) {
 		return new SizePosAdapter(frame, sizeKey, posKey);
 	}
 
@@ -113,11 +114,11 @@ public class FrameBox extends OSFixJFrame {
 	 * Listens for re-size and re-position events and sets the appropriate keywords.
 	 */
 	private static class SizePosAdapter extends ComponentAdapter {
-		final OSFixJFrame tool;
+		final JFrame tool;
 		final String sizeKeyword;
 		final String posKeyword;
 
-		public SizePosAdapter(OSFixJFrame frame, String sizeKey, String posKey) {
+		public SizePosAdapter(JFrame frame, String sizeKey, String posKey) {
 			tool = frame;
 			sizeKeyword = sizeKey;
 			posKeyword = posKey;

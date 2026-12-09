@@ -47,7 +47,7 @@ Dihapus (6 file): semua natives `windows-amd64`, `macosx-universal`,
 `make/JS64.exe4j` (konfigurasi exe4j, pembuat `.exe` Windows) dan
 `make/JaamSim-48px.ico` tidak dipakai lagi.
 
-### F0.4 `build.xml` — 171 → 156 baris
+### F0.4 `build.xml` — 171 → 156 → 182 baris
 
 | Perubahan | Detail |
 |---|---|
@@ -124,10 +124,11 @@ NYAMSIM_JAVA_OPTS="-Dnyamsiim.laf=metal" nyamsiim
 ```
 
 **Catatan risiko:** perubahan ini **sudah lolos kompilasi** di mesin Debian
-(F3.1) tetapi **belum diuji secara visual**. Alasan `OSFix.isWindows()` ada di
-upstream mungkin justru pengalaman buruk dengan GTK L&F; perhatikan FIXME HiDPI
-tepat di bawahnya. Karena itu default bisa dikembalikan dengan satu flag tanpa
-mengubah kode.
+(bagian *Status verifikasi build*) tetapi **belum diuji secara visual**. Alasan
+pemeriksaan `OSFix.isWindows()` ada di upstream mungkin justru pengalaman buruk
+dengan GTK L&F; perhatikan FIXME HiDPI tepat di bawahnya. Karena itu default bisa
+dikembalikan dengan satu flag tanpa mengubah kode. (Pemeriksaan itu sendiri sudah
+hilang bersama `OSFix` di Fase 2.)
 
 ### F1.2 (D2/D3) Preferensi XDG + fallback folder yang waras
 
@@ -165,7 +166,8 @@ disentuh sama sekali: `JaamSimModel.java:1324`,
 `ui/GraphicBox.java:157`, `:181`.
 
 **Catatan risiko:** class baru ini **sudah lolos kompilasi** dengan
-`javac release="17"` di mesin Debian (F3.1); perilakunya saat runtime belum diuji.
+`javac release="17"` di mesin Debian (bagian *Status verifikasi build*); perilakunya
+saat runtime belum diuji.
 Karena ditulis di sandbox tanpa JDK, API-nya sengaja dibatasi pada yang sudah
 terbukti ada di codebase (`java.io.File`, `FileInputStream`/`FileOutputStream`
 dengan try-with-resources seperti di `GLTF/GLTFReader.java:837` dan
@@ -174,13 +176,102 @@ dengan try-with-resources seperti di `GLTF/GLTFReader.java:837` dan
 
 ---
 
-## F2. Yang **tidak** diubah (penting untuk cherry-pick)
+## Fase 2 — hapus lapisan koreksi OS (`OSFix` + `OSFixJFrame`)
+
+Di Linux `OSFix` selalu bernilai `(0,0,0,0)` — cabang `case "Windows 10"` /
+`case "Windows 11"` di `ui/OSFix.java:28-37` (penomoran upstream) tidak pernah
+kena — sehingga seluruh lapisan ini no-op di Debian. Menghapusnya **sebelum**
+refactor windowing berarti rantai geometri tiga lapis (Bagian 5 dokumen peta)
+menyusut jadi dua lapis, dan risiko A8 (HiDPI/`OSFix` ganda merusak layout tab)
+hilang seluruhnya.
+
+Setelah Fase 1, `OSFix.isWindows()` sudah tidak punya call site (satu-satunya,
+`GUIFrame.java:301` upstream, diganti pemilihan look and feel `-Dnyamsiim.laf`),
+jadi penghapusan ini tidak menyisakan satu pun cabang platform.
+
+### File dihapus
+
+| File | Baris | Isi |
+|---|---|---|
+| `src/main/java/com/jaamsim/ui/OSFix.java` | 59 | konstanta offset per OS (`x`, `y`, `width`, `height`), `isWindows()`, `get()` |
+| `src/main/java/com/jaamsim/ui/OSFixJFrame.java` | 61 | `extends JFrame` + 4 override `synchronized`: `setLocation(int,int)`, `getLocation()`, `setSize(int,int)`, `getSize()` |
+
+`src/main/java` menyusut 549 → **548** file (−2 dihapus, +1 `NyamSiimPrefs.java`
+dari Fase 1). Total `.java` di `src/` sekarang **610**.
+
+### `ui/FrameBox.java` — 218 → 219 baris
+
+| Situs | Sebelum | Sesudah |
+|---|---|---|
+| import | — | `import javax.swing.JFrame;` **baru** (`:30`, urutan alfabetis sebelum `JTable`) |
+| `:44` → `:45` | `public class FrameBox extends OSFixJFrame {` | `public class FrameBox extends JFrame {` |
+| `:108` → `:109` | `getSizePosAdapter(OSFixJFrame frame, …)` | `getSizePosAdapter(JFrame frame, …)` |
+| `:116` → `:117` | `final OSFixJFrame tool;` | `final JFrame tool;` |
+| `:120` → `:121` | `SizePosAdapter(OSFixJFrame frame, …)` | `SizePosAdapter(JFrame frame, …)` |
+
+Ketujuh subclass (`EditBox`, `EntityPallet`, `EventViewer`, `LogBox`,
+`ObjectSelector`, `OutputBox`, `PropertyBox`) memanggil `super("…")` dengan satu
+`String`, yang cocok dengan `JFrame(String)` — **tidak ada satu pun subclass yang
+perlu diubah**. Pemanggil `getSizePosAdapter(this, …)` juga tetap valid karena
+`FrameBox` kini `JFrame`. `setType(Type.UTILITY)` dan `setAutoRequestFocus(false)`
+di ctor tetap sah: `Type` diwarisi lewat `JFrame → Frame → Window`.
+
+### `ui/GUIFrame.java` — tetap 5821 baris (4 baris kode dihapus, 4 baris komentar ditambah)
+
+| Situs (baris NyamSiim) | Sebelum | Sesudah |
+|---|---|---|
+| `:166` | `extends OSFixJFrame implements GUIListener` | `extends JFrame implements GUIListener` (import `javax.swing.JFrame` sudah ada di `:79`) |
+| `:391-392` | komentar `// Adjust the window location for the correction in OSFix` | komentar yang menjelaskan `setLocation(0, 0)` sebagai titik acuan `windowOffset` |
+| `:516-519` `getPreferredSize()` | `new Dimension(winDefs.DEFAULT_GUI_WIDTH + fix.width, super.getPreferredSize().height)` | `new Dimension(winDefs.DEFAULT_GUI_WIDTH, super.getPreferredSize().height)` |
+| `:531` `createInstance()` | `instance.getLocation();  // use the OSFixJFrame method` | komentar di ujung baris dibuang |
+| `:4172-4190` `getWindowPosSize(View)` | `ret.set(0, pt.x + fix.x)`, `ret.set(1, pt.y + fix.y)`, `ret.addAt(fix.width, 2)`, `ret.addAt(fix.height, 3)` | `ret.set(0, pt.x)`, `ret.set(1, pt.y)`; dua `addAt` dihapus |
+| `:4193-4200` `setWindowPosSize(…)` | `getRelativeLocation(x - fix.x, y - fix.y)` → `v.setWindowPosSize(pt.x, pt.y, width - fix.width, height - fix.height)` | `getRelativeLocation(x, y)` → `v.setWindowPosSize(pt.x, pt.y, width, height)` |
+
+`IntegerVector.addAt(value, index)` = `set(index, get(index) + value)`
+(`datatypes/IntegerVector.java:147-149`), jadi dengan `value = 0` kedua baris
+`addAt` itu memang no-op — penghapusannya tidak mengubah nilai apa pun di Linux.
+
+### Perbedaan perilaku
+
+| Platform | Efek |
+|---|---|
+| **Linux/Debian** | **Tidak ada perubahan.** Semua aritmetika yang dihapus adalah identitas, jadi posisi dan ukuran Control Panel, tool window, maupun View identik dengan sebelumnya. |
+| Windows 10/11 | Window meleset sebesar koreksi drop-shadow `(-7, 0, +15, +8)` px. **Diterima secara sadar** — NyamSiim hanya menargetkan Debian (Bagian 13.1 dokumen peta). |
+| Semua platform | 4 override `synchronized` di `OSFixJFrame` hilang; `setLocation`/`getLocation`/`setSize`/`getSize` kini memakai implementasi `java.awt.Component` biasa. Pemanggilnya kode Swing yang semestinya berjalan di EDT, jadi tidak ada perubahan yang diharapkan — tetapi ini satu-satunya perbedaan semantik non-geometri dari Fase 2, dan relevan untuk Fase 3 (kepemilikan thread). |
+
+Yang **tidak** tersentuh: `windowOffset` + `getRelativeLocation`/`getGlobalLocation`
+(lapisan 2) dan `WindowDefaults` (lapisan 3) tetap ada; `RenderWindow` masih
+memakai `java.awt.Frame` biasa (memang tidak pernah lewat `OSFixJFrame`); seluruh
+arsitektur windowing lain tidak berubah.
+
+### Verifikasi Fase 2 (sandbox, tanpa JDK)
+
+| Pemeriksaan | Hasil |
+|---|---|
+| Parse seluruh `.java` | **610/610 lolos** (612 − 2 file dihapus) |
+| `grep -rn "OSFix"` di `src/`, `build.xml`, `packaging/`, `nyamsiim` | hanya 2 komentar penjelas; **nol rujukan kode** |
+| Identifier `fix` / `isWindows` yatim di file yang diubah | tidak ada |
+| Import yatim di `GUIFrame.java` dan `FrameBox.java` (skrip pemindai import vs pemakaian) | tidak ada |
+| Kompatibilitas ctor: `super()` di `GUIFrame`, `super("…")` di 7 subclass | cocok dengan `JFrame()` / `JFrame(String)` |
+| `OSFixJFrame` sebagai tipe variabel/parameter di tempat lain | tidak ada |
+| `OSFixJFrame` punya method yang tidak ada di `JFrame`? | tidak — hanya 4 override |
+
+**Belum dikompilasi.** Jalankan `ant jar` di Debian; perubahan Fase 2 murni
+mekanis (tipe superclass + penghapusan aritmetika nol) sehingga risiko
+kompilasinya rendah, tetapi tetap wajib diverifikasi.
+
+---
+
+## Yang **tidak** diubah (penting untuk cherry-pick)
 
 - Nama paket tetap `com.jaamsim.*` dan `Main-Class` tetap
   `com.jaamsim.ui.GUIFrame`. Branding NyamSiim hanya di level artefak build.
-- **Tidak ada perubahan windowing**: `OSFix`, `OSFixJFrame`, `FrameBox`,
-  `RenderWindow`, `Renderer`, `RenderManager`, `CameraControl` semuanya masih
-  identik dengan upstream. Itu pekerjaan Fase 2+.
+- **Perubahan windowing sejauh ini hanya penghapusan `OSFix`/`OSFixJFrame`**
+  (Fase 2). `RenderWindow`, `Renderer`, `RenderManager`, dan `CameraControl`
+  masih identik dengan upstream; `FrameBox` hanya berubah tipe superclass dan
+  tipe parameternya. Mekanisme keyword (`ShowXxx`, `XxxPos`/`XxxSize`,
+  `ShowWindow`, `WindowPosition`/`WindowSize`) belum disentuh sama sekali —
+  itu Fase 3+.
 - `src/main/resources/resources/inputs/default.cfg` (yang menyetel
   `ShowModelBuilder` `:17`, `ShowObjectSelector` `:18`, `ShowInputEditor` `:19`,
   `ShowOutputViewer` `:20`, `ShowPropertyViewer` `:21`, `ShowLogViewer` `:22`,
@@ -194,16 +285,16 @@ dengan try-with-resources seperti di `GLTF/GLTFReader.java:837` dan
 
 ---
 
-## F3. Status verifikasi Fase 0 + Fase 1
+## Status verifikasi build
 
-`ant jar` sudah dijalankan di mesin Debian — hasilnya di **F3.1** di bawah:
+`ant jar` sudah dijalankan di mesin Debian — hasilnya di bagian *Build pertama di mesin Debian* di bawah:
 kompilasi Java lolos, satu bug sintaks Ant ditemukan dan diperbaiki.
 
 Sandbox tempat Fase 0+1 ditulis tidak memiliki JDK, Ant, maupun display, jadi
 semua pemeriksaan berikut dilakukan **sebelum** build nyata itu dan tetap
 dicatat apa adanya:
 
-| Pemeriksaan | Hasil |
+| Pemeriksaan | Hasil (kondisi setelah Fase 1, sebelum Fase 2) |
 |---|---|
 | Parse seluruh file `.java` (612 file: 549 main + 1 java25 + 62 test) dengan parser Java | **612/612 lolos** |
 | 25 file acak yang tidak disentuh, sebagai kontrol bahwa parser-nya valid untuk codebase ini | 25/25 lolos |
@@ -211,9 +302,9 @@ dicatat apa adanya:
 | Sisa rujukan `make`, `exe4j`, `windows`, `macosx`, `freebsd`, `armv6hf` di `build.xml` | **nol** |
 | `diff -rq` source terhadap upstream | hanya `JaamSimModel.java`, `GUIFrame.java` berbeda + `NyamSiimPrefs.java` baru |
 | `import java.util.prefs.Preferences` masih dipakai di `JaamSimModel.java`? | tidak (import dihapus) |
-| `OSFix` masih dipakai di `GUIFrame.java`? | ya, 6 rujukan — tidak ada import yatim |
+| `OSFix` masih dipakai di `GUIFrame.java`? | ya, 6 rujukan — tidak ada import yatim. *(Fase 2 menghapus semuanya; lihat bagian Fase 2.)* |
 
-### F3.1 Build pertama di mesin Debian (2026-12-09)
+### Build pertama di mesin Debian (2026-12-09)
 
 `ant jar` dijalankan pada commit `79ecd8f` dengan JDK Debian. Hasilnya satu
 kegagalan, dan kegagalan itu **bukan** di kode Java:
@@ -266,5 +357,9 @@ Verifikasi perbaikan di sandbox (Ant tetap tidak tersedia di sini):
 | Semua nama target yang dirujuk `depends` ada; `default="jar"` ada | lolos |
 | Simulasi semantik Ant (depends + if/unless + satu-target-sekali) untuk `${ant.java.version}` = 1.8, 11, 17, 21, 24, 25, 26 | `compile-java25` hanya jalan pada 25/26; `notice-java25-skipped` hanya pada ≤24 |
 
+Fase 2 (penghapusan `OSFix`) dikerjakan **setelah** build pertama itu, jadi
+belum ikut terkompilasi; verifikasinya ada di bagian Fase 2 di atas.
+
 Yang **masih** belum terverifikasi di mesin Debian: `ant jar` sampai selesai
-(pembentukan jar), `ant run`, `ant test`, dan uji visual look and feel GTK.
+(pembentukan jar), `ant run`, `ant test`, kompilasi perubahan Fase 2, dan uji
+visual look and feel GTK.

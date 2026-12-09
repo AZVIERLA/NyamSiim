@@ -163,7 +163,7 @@ import com.jaamsim.units.TimeUnit;
  * The main window for a Graphical Simulation.  It provides the controls for managing then
  * EventManager (run, pause, ...) and the graphics (zoom, pan, ...)
  */
-public class GUIFrame extends OSFixJFrame implements GUIListener {
+public class GUIFrame extends JFrame implements GUIListener {
 	private static GUIFrame instance;
 
 	private static RunManager runManager;
@@ -388,7 +388,8 @@ public class GUIFrame extends OSFixJFrame implements GUIListener {
 		setResizable(false);
 		pack();
 
-		// Adjust the window location for the correction in OSFix
+		// The Control Panel starts at the screen origin; this location is the
+		// reference point for windowOffset (see the componentMoved listener).
 		setLocation(0, 0);
 		initLocation = getLocation();
 		windowOffset = new Point();
@@ -513,8 +514,9 @@ public class GUIFrame extends OSFixJFrame implements GUIListener {
 
 	@Override
 	public Dimension getPreferredSize() {
-		OSFix fix = OSFix.get();
-		return new Dimension(winDefs.DEFAULT_GUI_WIDTH + fix.width, super.getPreferredSize().height);
+		// NyamSiim (Fase 2): koreksi border OS (OSFix) dihapus - lihat
+		// docs/nyamsiim-changes.md. Di Linux nilainya memang (0,0,0,0).
+		return new Dimension(winDefs.DEFAULT_GUI_WIDTH, super.getPreferredSize().height);
 	}
 
 	public static synchronized GUIFrame getInstance() {
@@ -526,7 +528,7 @@ public class GUIFrame extends OSFixJFrame implements GUIListener {
 		// a workaround to calls to getPreferredSize from within the GUIFrame constructor
 		winDefs = new WindowDefaults(winSize.width, winSize.height, 100, 0, 0);
 		instance = new GUIFrame();
-		Point loc = instance.getLocation();  // use the OSFixJFrame method
+		Point loc = instance.getLocation();
 		winDefs = new WindowDefaults(winSize.width, winSize.height, instance.getSize().height, loc.x, loc.y);
 		View.setDefaults(winDefs);
 		Simulation.setDefaults(winDefs);
@@ -4169,7 +4171,6 @@ public class GUIFrame extends OSFixJFrame implements GUIListener {
 
 	public IntegerVector getWindowPosSize(View v) {
 		View activeView = RenderManager.getActiveView();
-		OSFix fix = OSFix.get();
 		IntegerVector ret = v.getWindowPosSize();
 
 		// Presentation mode
@@ -4180,11 +4181,11 @@ public class GUIFrame extends OSFixJFrame implements GUIListener {
 			ret.set(3, winDefs.VIEW_HEIGHT + winDefs.LOWER_HEIGHT);
 		}
 
+		// NyamSiim (Fase 2): koreksi OSFix (fix.x/y/width/height) dihapus; di
+		// Linux semuanya nol sehingga geometri View dipakai apa adanya.
 		Point pt = getGlobalLocation(ret.get(0), ret.get(1));
-		ret.set(0, pt.x + fix.x);
-		ret.set(1, pt.y + fix.y);
-		ret.addAt(fix.width, 2);
-		ret.addAt(fix.height, 3);
+		ret.set(0, pt.x);
+		ret.set(1, pt.y);
 
 		return ret;
 	}
@@ -4194,9 +4195,8 @@ public class GUIFrame extends OSFixJFrame implements GUIListener {
 		if (presentMode.isSelected() || simModel.getSimulation().isLockWindows()
 				|| simModel.isConfiguring())
 			return;
-		OSFix fix = OSFix.get();
-		Point pt = getRelativeLocation(x - fix.x, y - fix.y);
-		v.setWindowPosSize(pt.x, pt.y, width - fix.width, height - fix.height);
+		Point pt = getRelativeLocation(x, y);
+		v.setWindowPosSize(pt.x, pt.y, width, height);
 	}
 
 	public boolean isResizable(View v) {

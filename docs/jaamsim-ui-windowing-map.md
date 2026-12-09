@@ -16,7 +16,7 @@ JaamSim tidak punya satu model window. Ada tiga tipe top-level window yang hidup
 
 | Dunia | Teknologi | Pemilik objek | Thread pembuat | Sumber kebenaran tampil/tidak |
 |---|---|---|---|---|
-| Control Panel | Swing `JFrame` (via `OSFixJFrame`) | `GUIFrame` (singleton) | EDT | tidak ada (selalu tampil) |
+| Control Panel | Swing `JFrame` (upstream: via `OSFixJFrame`; **NyamSiim: `JFrame` langsung**) | `GUIFrame` (singleton) | EDT | tidak ada (selalu tampil) |
 | Tool windows (6+1) | Swing `JFrame` (via `FrameBox`) | masing-masing singleton | EDT | **keyword tersembunyi di `Simulation`** (`ShowInputEditor`, …) |
 | View windows (N) | AWT `Frame` + JOGL `GLWindow` di `NewtCanvasAWT` | `Renderer` (`openWindows` map), dibungkus `RenderWindow` | **RenderThread** (bukan EDT) | **keyword tersembunyi di `View`** (`ShowWindow`, `WindowSize`, `WindowPosition`) |
 | Dialog & transient | `JDialog`, `JOptionPane`, `JFileChooser`, `JWindow` (splash) | pemanggil (ad-hoc) | EDT | tidak ada |
@@ -31,9 +31,9 @@ Konsekuensi arsitektural yang paling penting: **visibilitas dan geometri window 
 
 | Class | File:baris deklarasi | Parent | Catatan |
 |---|---|---|---|
-| `GUIFrame` | `src/main/java/com/jaamsim/ui/GUIFrame.java:166` | `OSFixJFrame` + `GUIListener` | Control Panel; singleton `instance` (`:167`), ctor private `:334` |
-| `OSFixJFrame` | `src/main/java/com/jaamsim/ui/OSFixJFrame.java:27` | `JFrame` | override `setLocation` `:38`, `getLocation` `:44`, `setSize` `:50`, `getSize` `:56` untuk mengoreksi bug border OS |
-| `FrameBox` | `src/main/java/com/jaamsim/ui/FrameBox.java:44` | `OSFixJFrame` | base class semua tool window; registri statis `allInstances` `:46`; ctor `:63` (`setType(Type.UTILITY)` `:65`, `setAutoRequestFocus(false)` `:66`) |
+| `GUIFrame` | `src/main/java/com/jaamsim/ui/GUIFrame.java:166` | `OSFixJFrame` + `GUIListener` (NyamSiim: `JFrame` + `GUIListener`) | Control Panel; singleton `instance` (`:167`), ctor private `:334` |
+| ~~`OSFixJFrame`~~ | ~~`src/main/java/com/jaamsim/ui/OSFixJFrame.java:27`~~ | `JFrame` | **dihapus di NyamSiim (Fase 2)**; upstream: override `setLocation` `:38`, `getLocation` `:44`, `setSize` `:50`, `getSize` `:56` untuk mengoreksi bug border OS |
+| `FrameBox` | `src/main/java/com/jaamsim/ui/FrameBox.java:44` (NyamSiim `:45`) | `OSFixJFrame` (NyamSiim: `JFrame`) | base class semua tool window; registri statis `allInstances` `:46`; ctor `:63` (`setType(Type.UTILITY)` `:65`, `setAutoRequestFocus(false)` `:66`) |
 | `EditBox` | `.../ui/EditBox.java:57` | `FrameBox` | "Input Editor"; sudah pakai `JTabbedPane` internal (`:84`) |
 | `EntityPallet` | `.../ui/EntityPallet.java:54` | `FrameBox` | "Model Builder" + drag source |
 | `ObjectSelector` | `.../ui/ObjectSelector.java:56` | `FrameBox` | "Object Selector" |
@@ -245,6 +245,14 @@ Posisi window adalah hasil komposisi tiga offset berbeda, dan ketiganya harus di
 2. **`OSFixJFrame`** (`:37-59`) menambah/mengurangi offset itu pada `setLocation`/`getLocation`/`setSize`/`getSize`, sehingga pemanggil bekerja dalam "koordinat logis".
 3. **`GUIFrame.windowOffset`** (`:173-174`, dihitung di `componentMoved` `:395-398`) menggeser semua tool window saat Control Panel dipindah, via `getRelativeLocation` `:405` / `getGlobalLocation` `:409`.
 
+> **Di NyamSiim rantai ini tinggal dua lapis.** Fase 2 menghapus `OSFix` dan
+> `OSFixJFrame` (lapisan 1 dan 2) karena di Linux keduanya identitas —
+> `FrameBox` dan `GUIFrame` kini `extends JFrame` langsung, dan aritmetika
+> `fix.x/y/width/height` di `getPreferredSize`, `getWindowPosSize`, dan
+> `setWindowPosSize` dibuang. Rujukan `:4144-4147` dan `:4157-4158` di bawah
+> tidak ada lagi. `windowOffset` (lapisan 3) tetap utuh. Rincian:
+> [`nyamsiim-changes.md`](nyamsiim-changes.md) bagian Fase 2.
+
 Rantai penerapan posisi:
 
 ```
@@ -374,7 +382,7 @@ Daftar ini adalah "kontrak implisit" yang dipegang kode saat ini. Semua risiko d
 | K8 | Urutan fokus/z-order: `toFront()` untuk tool, `setActiveWindow` untuk View aktif | `GUIFrame.java:4052-4053`, `CameraControl.java:396-400` |
 | K9 | Iconify Control Panel menyembunyikan semua tool dan semua View | `GUIFrame.java:4029`, `:4079-4090` |
 | K10 | `PresentationMode` menyembunyikan tool dan memaksimalkan View aktif | `GUIFrame.java:4029`, `:4136-4141` |
-| K11 | Posisi absolut diturunkan dari tiga offset (`OSFix`, `windowOffset`, defaults) | Bagian 5 |
+| K11 | Posisi absolut diturunkan dari tiga offset (`OSFix`, `windowOffset`, defaults) — **di NyamSiim tinggal dua** sejak Fase 2 | Bagian 5 |
 | K12 | Video recorder & screenshot membaca geometri dari `GUIFrame.getWindowPosSize(v)` | `VideoRecorder.java:90-97`, `RenderManager.java:2162` |
 | K13 | Geometri View dipaksa ulang dari model **tiap tick** lewat `Frame` AWT milik `RenderWindow` | `GUIFrame.java:4095-4107` (`setSize`/`setLocation` `:4103-4104`), dipanggil `:3391` dan `:400`; `RenderManager.java:2080` |
 
@@ -406,7 +414,7 @@ Daftar ini adalah "kontrak implisit" yang dipegang kode saat ini. Semua risiko d
 | A5 | **Ukuran/aspek GL saat tab tidak aktif** | `RenderWindow.getViewableWidth` `:106-112` membaca ukuran `GLWindow`; `Renderer.java:1129` membaca surface scale | View 0×0 saat di-hide → kamera/aspect rusak, screenshot & video recorder salah ukuran (`VideoRecorder.java:90-97`) | Simpan ukuran logis terakhir per View; jangan render saat tidak terlihat; uji jalur screenshot |
 | A6 | **`PresentationMode` & `LockWindows` jadi tidak bermakna** | Keduanya didefinisikan dalam hal window mengambang (`:4136-4141`, `:4154-4156`) | Fitur yang dipakai untuk demo/konferensi rusak | Definisikan ulang: presentation = fullscreen tab tunggal; lock = tab bar non-closable |
 | A7 | **Persistensi posisi kehilangan makna** | `XxxPos`/`XxxSize` dan `WindowPosition` (`Simulation.java:652+`, `View.java:172`) menjadi mati | Keyword usang membingungkan; model lama memuat nilai yang diabaikan | Pertahankan input (kompatibilitas file `.cfg`) tapi abaikan saat tab mode; tambah migrasi/notice |
-| A8 | **HiDPI/`OSFix` ganda** | `OSFixJFrame` (`:37-59`) + `WindowDefaults` mengkompensasi border window OS | Di Windows 10/11 offset 15px/8px bisa merusak layout tab | Kosongkan `OSFix` untuk window yang tidak lagi punya border dekorasi |
+| A8 | **HiDPI/`OSFix` ganda** | `OSFixJFrame` (`:37-59`) + `WindowDefaults` mengkompensasi border window OS | Di Windows 10/11 offset 15px/8px bisa merusak layout tab | **GUGUR — Fase 2 menghapus `OSFix`/`OSFixJFrame` seluruhnya** |
 | A9 | **`allowResizing`/`setResizable` per window hilang** | `FrameBox.java:77`, `GUIFrame.java:4169-4173`, `RenderManager.setResizable` `:2088` | Mekanisme "kunci UI saat run" hilang | Terapkan pada `setEnabled`/divider, bukan `setResizable` |
 | A10 | **Registri `allInstances` berubah semantik** | `FrameBox.java:46`, `updateEntityValues` `:192`, dipanggil `GUIFrame.java:4458` | Refresh data tiap tick bisa terlewat untuk tab yang belum pernah dibuat (lazy `getInstance`) | Buat semua panel di awal, atau iterasi model bukan registri |
 
@@ -472,10 +480,11 @@ Opsi B sebaiknya dipertimbangkan hanya jika hasil wawancara user menunjukkan bah
 
 | File | Baris | Peran windowing |
 |---|---|---|
-| `ui/GUIFrame.java` | 5781 | Control Panel: pembuat, pengatur visibilitas/posisi semua tool & View, pemilik alur shutdown |
-| `ui/FrameBox.java` | 218 | Base tool window: registri, CloseListener→keyword, SizePosAdapter→keyword |
-| `ui/OSFixJFrame.java` | 61 | Koreksi offset border OS |
-| `ui/OSFix.java` | 59 | Konstanta offset per OS |
+| `ui/GUIFrame.java` | 5781 → **5821** | Control Panel: pembuat, pengatur visibilitas/posisi semua tool & View, pemilik alur shutdown. Fase 1: blok look and feel + `selectLookAndFeelClass()`. Fase 2: `extends JFrame`, 3 `OSFix.get()` dibuang |
+| `ui/FrameBox.java` | 218 → **219** | Base tool window: registri, CloseListener→keyword, SizePosAdapter→keyword. Fase 2: `extends JFrame` + 3 signature `OSFixJFrame`→`JFrame` |
+| ~~`ui/OSFixJFrame.java`~~ | ~~61~~ | **dihapus di Fase 2** — koreksi offset border OS, no-op di Linux |
+| ~~`ui/OSFix.java`~~ | ~~59~~ | **dihapus di Fase 2** — konstanta offset per OS, no-op di Linux |
+| `basicsim/NyamSiimPrefs.java` | **221** (baru) | Preferensi XDG + pilihan look and feel (Fase 1) |
 | `ui/RunProgressBox.java` | 220 | Satu-satunya `JFrame` di luar `FrameBox` |
 | `render/RenderWindow.java` | 190 | `Frame` + `GLWindow` + `NewtCanvasAWT` per View |
 | `render/Renderer.java` | 2039 | Pemilik `openWindows`, create/close/destroy, render loop, JOGL shutdown hook |
@@ -601,7 +610,9 @@ Satu penyesalan yang harus dicegah: karena upstream dilepas, **tag commit asal**
 
 ### 13.2 Hadiah khusus Linux: satu dari tiga lapis offset hilang dengan sendirinya
 
-Ini temuan paling menguntungkan untuk NyamSiim. `OSFix` hanya aktif di Windows:
+Ini temuan paling menguntungkan untuk NyamSiim — **dan sudah dieksekusi di Fase 2**
+(lihat [`nyamsiim-changes.md`](nyamsiim-changes.md)); kode di bawah menggambarkan kondisi
+upstream sebelum penghapusan. `OSFix` hanya aktif di Windows:
 
 ```java
 // ui/OSFix.java:26-38
@@ -646,7 +657,7 @@ D1–D3 dan D8–D10 semuanya **tidak menyentuh windowing** dan bisa dikerjakan 
 |---|---|---|
 | **0** | Fork + tag `upstream-base` di `0165d597`; bersihkan D8/D9/D6/D5; pastikan `ant jar` jalan di Debian | Memperkecil pohon sebelum dirombak |
 | **1** | Kemenangan cepat Linux: D1 (GTK L&F), D2/D3 (XDG + fallback folder) | Tidak bergantung windowing; langsung terasa |
-| **2** | **Hapus `OSFix` + `OSFixJFrame`** (13.2); `FrameBox extends JFrame` | Menghilangkan satu lapis kompleksitas geometri *sebelum* refactor window |
+| **2** | **Hapus `OSFix` + `OSFixJFrame`** (13.2); `FrameBox extends JFrame` — **selesai** | Menghilangkan satu lapis kompleksitas geometri *sebelum* refactor window |
 | **3** | Prasyarat threading: konstruksi AWT/Swing `render/RenderWindow.java:59-61` pindah ke EDT; pisahkan "terlihat" dari "terbuka" (jangan `destroy()` saat hide) | Tanpa ini, Opsi A menghasilkan bug acak (risiko A1/A2). Boleh destruktif karena `RenderWindow` beku dan tidak ada kewajiban merge |
 | **4** | `FrameBox` → panel: ekstrak isi 7 subclass (`EntityPallet` 343, `EditBox` 631, `ObjectSelector` 603, `OutputBox` 334, `PropertyBox` 314, `LogBox` 112, `EventViewer` 757 baris) menjadi `JPanel` | Kerja mekanis, satu subclass per commit, aplikasi tetap jalan |
 | **5** | `JTabbedPane` di `GUIFrame`; ganti `updateToolVisibilities` `:4028-4046` dan `updateToolPositionSizes` `:4056-4065` | Sekarang tidak perlu feature flag |
@@ -660,7 +671,7 @@ Karena 0 dari 61 test menyentuh UI (12.1), dan tidak ada lagi komunitas yang aka
 
 ---
 
-## 14. Fase 0 + Fase 1: dikerjakan
+## 14. Fase 0-2: dikerjakan
 
 Rincian lengkap ada di [`nyamsiim-changes.md`](nyamsiim-changes.md); bagian ini hanya
 menandai apa yang sudah terjadi agar rencana di 13.4 tidak dibaca sebagai seluruhnya
@@ -670,7 +681,7 @@ masih di depan.
 |---|---|---|
 | **0** fork + vendor + bersihkan non-Linux | **selesai** | `src/`, `jar/` (7 jar, natives Linux saja), `build.xml`, `LICENSE` di-vendor dari `0165d597`. `make/` (exe4j + `.ico`), target `exe`, properti `make.dir`, dan 6 jar natives Windows/macOS/FreeBSD/ARM-32 dibuang; 8 `zipfileset` terkait dihapus. Tambahan: target `run`, dan `src/main/java25` (`release="25"`) kini **dilewati otomatis** bila JDK < 25 — tanpa ini `ant jar` gagal di Debian yang JDK-nya 17/21. |
 | **1** kemenangan cepat Linux | **selesai** | D1: look and feel GTK jadi default, bisa dipilih lewat `-Dnyamsiim.laf=gtk\|system\|metal\|<class>` (`GUIFrame.java` blok static + `selectLookAndFeelClass()`). D2/D3: preferensi pindah ke `$XDG_CONFIG_HOME/nyamsiim/preferences.properties` dengan fallback baca ke node `java.util.prefs` lama, dan fallback folder bukan lagi cwd (`NyamSiimPrefs.java`, baru; `JaamSimModel.getPreferenceFolder`/`setPreferenceFolder` kini mendelegasi). Ditambah launcher `nyamsiim`, `packaging/{install.sh,nyamsiim.desktop,nyamsiim.png}`, `UPSTREAM.md`, `.gitignore`. |
-| **2** hapus `OSFix` + `OSFixJFrame` | belum | lihat 13.2 — di Debian seluruh lapisan ini sudah no-op, jadi ini pemangkasan murni |
+| **2** hapus `OSFix` + `OSFixJFrame` | **selesai** | lihat 13.2 — di Debian seluruh lapisan ini no-op, jadi pemangkasan murni. `OSFix.java` (59 baris) + `OSFixJFrame.java` (61 baris) dihapus; `FrameBox extends JFrame` (+import baru, 3 signature `OSFixJFrame`→`JFrame`); `GUIFrame extends JFrame` dan 3 `OSFix fix = OSFix.get()` dibuang. Rantai geometri tiga lapis → dua lapis, risiko **A8 gugur**. `src/main/java` 549→548 file. **Perilaku di Linux identik** — semua aritmetika yang dihapus bernilai nol. |
 | **3** prasyarat threading (EDT + visible vs open) | belum | Bagian 10 prasyarat 1 dan 2 |
 | **4** `FrameBox` → panel | belum | 7 subclass, 3.094 baris |
 | **5** `JTabbedPane` di `GUIFrame` | belum | ganti `updateToolVisibilities`/`updateToolPositionSizes` |
@@ -678,7 +689,7 @@ masih di depan.
 | **7** setop tulis `XxxPos`/`XxxSize`; tab dideklarasikan di `default.cfg` | belum | `default.cfg:17-22`, `:39` masih utuh sengaja |
 | **8** buang multi-model | belum | opsional |
 
-**Yang perlu diketahui sebelum Fase 2:** `ant jar` sudah dijalankan di mesin Debian
+**Yang perlu diketahui sebelum Fase 3:** `ant jar` sudah dijalankan di mesin Debian
 (2026-12-09). Hasilnya: **kompilasi Java lolos** — 550 file (549 upstream + `NyamSiimPrefs.java`)
 terkompilasi dengan `javac release="17"`, termasuk seluruh perubahan Fase 1, dan deteksi
 `skip.java25` terbukti bekerja. Satu bug sintaks Ant ditemukan: atribut `if`/`unless` pernah
@@ -689,10 +700,42 @@ pemilihan bersyarat ke level target. Di sandbox (tanpa JDK/Ant/display) verifika
 `<target>` + semua `depends` ada + simulasi semantik Ant untuk JDK 1.8–26, `sh -n` + `dash -n`
 untuk kedua script, launcher diuji gagal rapi tanpa jar, dan `diff -rq` terhadap upstream.
 Yang masih belum terverifikasi: pembentukan jar, `ant run`, `ant test`, dan tampilan GTK.
-Rincian: `docs/nyamsiim-changes.md` F3.1.
+Rincian: `docs/nyamsiim-changes.md` bagian *Status verifikasi build*.
+
+Build itu dijalankan **sebelum** Fase 2, jadi perubahan Fase 2 belum ikut terkompilasi.
+Di sandbox (tanpa JDK) Fase 2 diverifikasi dengan: 610/610 file `.java` lolos parser
+(612 − 2 file dihapus), `grep -rn "OSFix"` di `src/`/`build.xml`/`packaging/`/`nyamsiim`
+menyisakan nol rujukan kode, tidak ada identifier `fix`/`isWindows` yatim, tidak ada
+import yatim di kedua file yang diubah, `super()`/`super("…")` di `GUIFrame` dan tujuh
+subclass `FrameBox` cocok dengan ctor `JFrame`, `OSFixJFrame` tidak dipakai sebagai
+tipe variabel/parameter di tempat lain, dan `IntegerVector.addAt(0, i)` dikonfirmasi
+sebagai no-op (`datatypes/IntegerVector.java:147-149`).
 
 **Nomor baris di dokumen ini:** semua rujukan `file:baris` pada Bagian 1-13 mengacu pada
-upstream `0165d597`. Setelah Fase 1, `ui/GUIFrame.java` di repo ini bertambah 40 baris
-(5781 → 5821, semua sisipan di sekitar baris 299-372), sehingga rujukan ke `GUIFrame.java`
-di atas baris ~372 bergeser +40; `basicsim/JaamSimModel.java` berkurang 7 baris di sekitar
-`:1328`. File lain tidak berubah.
+upstream `0165d597`. Setelah Fase 1 + Fase 2 pergeserannya tidak seragam, jadi untuk Fase 3+
+pakai tabel ini (diukur langsung terhadap HEAD, bukan diperkirakan):
+
+| Landmark di `ui/GUIFrame.java` | upstream | NyamSiim | geser |
+|---|---|---|---|
+| deklarasi class | `:166` | `:166` | 0 |
+| `getPreferredSize()` | `:475` | `:516` | +41 |
+| `createInstance()` | `:484` | `:526` | +42 |
+| `close()` | `:532` | `:574` | +42 |
+| `updateToolVisibilities` | `:4028` | `:4070` | +42 |
+| `setFrameVisibility` | `:4048` | `:4090` | +42 |
+| `updateToolPositionSizes` | `:4056` | `:4098` | +42 |
+| `updateViewVisibilities` | `:4073` | `:4115` | +42 |
+| `updateViewSizeLocation` | `:4095` | `:4137` | +42 |
+| `createWindow(View)` | `:4117` | `:4159` | +42 |
+| `getWindowPosSize(View)` | `:4130` | `:4172` | +42 |
+| `setWindowPosSize(...)` | `:4152` | `:4193` | +41 |
+| `allowResizing` | `:4169` | `:4209` | +40 |
+| `main(String[])` | `:4192` | `:4232` | +40 |
+| `shutdown(int)` | `:4425` | `:4465` | +40 |
+
+Aturan praktisnya: sisipan Fase 1 (+40) berlaku sejak baris ~372; komentar Fase 2 menambah
++1 di `:391` dan +1 di `getPreferredSize`; pengurangan Fase 2 (−1 di `getWindowPosSize`,
+−1 di `setWindowPosSize`) berlaku sejak titik masing-masing. Total `GUIFrame.java` tetap
+5821 baris (4 baris kode keluar, 4 baris komentar masuk). `ui/FrameBox.java` 218 → 219
+(import `javax.swing.JFrame` baru di `:30`, jadi rujukan `FrameBox` di atas baris 29 geser +1).
+`basicsim/JaamSimModel.java` berkurang 7 baris di sekitar `:1328`. File lain tidak berubah.

@@ -9,9 +9,10 @@ simulasi *discrete-event* berbasis Java dengan UI drag-and-drop dan grafis 3D
 interaktif. Source upstream di-vendor apa adanya di repo ini (bukan submodule);
 rincian versi, lisensi, dan apa saja yang dibuang ada di [`UPSTREAM.md`](UPSTREAM.md).
 
-**Status:** Fase 0 (fork + vendor + bersihkan artefak non-Linux) dan Fase 1
-(penyesuaian desktop Linux) selesai. Arsitektur windowing **belum diubah** —
-rencana single-window bertab ada di
+**Status:** Fase 0 (fork + vendor + bersihkan artefak non-Linux), Fase 1
+(penyesuaian desktop Linux), dan Fase 2 (hapus lapisan koreksi OS `OSFix`) selesai.
+Arsitektur windowing (Control Panel + 7 tool window terpisah + N View) **belum diubah**;
+yang sudah dipangkas baru lapisan koreksi border OS. Rencana single-window bertab ada di
 [`docs/jaamsim-ui-windowing-map.md`](docs/jaamsim-ui-windowing-map.md).
 
 ---
@@ -126,7 +127,7 @@ Fase 3; lihat `docs/jaamsim-ui-windowing-map.md` Bagian 13.5.
 ## Struktur repo
 
 ```
-src/main/java/       549 file .java  - source JaamSim (paket com.jaamsim.*)
+src/main/java/       548 file .java  - source JaamSim (paket com.jaamsim.*)
 src/main/java25/     1 file          - EventManager khusus Java 25 (multi-release)
 src/main/resources/  620 file        - palette .inc, contoh .cfg, gambar, bentuk 3D, help
 src/test/java/       62 file         - test upstream
@@ -159,11 +160,20 @@ Build pertama sudah dijalankan di Debian (JDK Debian, `javac release="17"`):
   pada `<target>` (`build.xml:84: echo doesn't support the "if" attribute`).
   Pemilihan bersyarat kini dilakukan di level target.
 
-Yang belum terverifikasi: pembentukan jar sampai selesai, `ant run`, `ant test`,
-dan tampilan GTK. Rincian: `docs/nyamsiim-changes.md` bagian F3.1.
+Build itu dijalankan **sebelum** Fase 2, jadi perubahan Fase 2 belum ikut
+terkompilasi — jalankan ulang `ant jar` setelah `git pull`. Perubahan Fase 2
+murni mekanis (ganti tipe superclass `OSFixJFrame` → `JFrame` di dua file, lalu
+buang aritmetika yang bernilai nol di Linux), dan sudah diverifikasi di sandbox:
+610/610 file `.java` lolos parse, nol rujukan `OSFix` tersisa, tidak ada import
+yatim, ctor ketujuh subclass `FrameBox` cocok dengan `JFrame(String)`.
 
-Bila ada error, dua tempat yang paling mungkin adalah blok look and feel di
-`GUIFrame.java` dan `NyamSiimPrefs.java`.
+Yang belum terverifikasi: pembentukan jar sampai selesai, `ant run`, `ant test`,
+kompilasi Fase 2, dan tampilan GTK. Rincian: `docs/nyamsiim-changes.md` bagian
+*Status verifikasi build* dan bagian Fase 2.
+
+Bila ada error, tiga tempat yang paling mungkin adalah blok look and feel di
+`GUIFrame.java`, `NyamSiimPrefs.java`, dan deklarasi superclass di `FrameBox.java`
+/ `GUIFrame.java`.
 
 ## Lisensi
 
