@@ -348,7 +348,7 @@ bila pesan hide/close menyusul.
 
 ---
 
-## Fase 4 — ekstrak isi tool window menjadi `JPanel` (berjalan)
+## Fase 4 — ekstrak isi tool window menjadi `JPanel` (selesai 7/7)
 
 Tujuan: konten ketujuh tool window harus bisa hidup tanpa `JFrame`, supaya Fase 5
 bisa menaruhnya di `JTabbedPane` Control Panel. Pola ekstraksinya seragam:
@@ -377,8 +377,8 @@ Aturan tambahan yang dipakai saat ekstraksi:
   pewarisan); akses paket tidak membuat nama sederhana terlihat. Ini error
   kompilasi pertama Fase 4 (`PropertyBoxPanel.java:223: cannot find symbol
   colRenderer`, build Debian setelah commit pilot) - sudah diperbaiki dan jadi
-  aturan tetap untuk lima ekstraksi sisa (`OutputBox` 3 pemakaian, `EditBox` 2,
-  `EventViewer` 7).
+  aturan tetap untuk ekstraksi berikutnya (`OutputBox` 3 pemakaian, `EditBox` 2,
+  `EventViewer` 7 - ketiganya sudah ditulis terkualifikasi sejak awal).
 
 ### Status per subclass
 
@@ -386,25 +386,43 @@ Aturan tambahan yang dipakai saat ekstraksi:
 |---|---|---|---|---|
 | `LogBox` | 113 | `LogBoxPanel` | Fase 4.1 | `LogListener` statis kini menargetkan panel; `release()` saat dispose |
 | `PropertyBox` | 315 | `PropertyBoxPanel` | Fase 4.2 | judul dibaca shell dari `getCurrentEntity()`; `format()`/tabel/model ikut panel |
-| `OutputBox` | 335 | belum | — | inner class non-statis + menu konteks; pola sama |
-| `EntityPallet` | 343 | belum | — | `static update()` + tipe publik `TransferableObjectType` (di-import `RenderManager`) |
-| `ObjectSelector` | 603 | belum | — | static helper `getNodeFor_In`/`allowUpdate` dipakai `ExampleBox`/`GUIFrame` |
-| `EditBox` | 631 | belum | — | tipe bersarang `EditTable` di-import `CellEditor`; static formatter dipakai renderer kolom |
-| `EventViewer` | 757 | belum | — | instance dipakai `RunManager` sebagai listener trace; interface harus tetap di shell atau didelegasi |
+| `OutputBox` | 335 | `OutputBoxPanel` | Fase 4.3 | inner class non-statis + menu konteks (Copy/Find) ikut panel; judul dari entitas terpilih |
+| `EntityPallet` | 343 | `EntityPalletPanel` | Fase 4.4 | `static update()` + `RunnableUpdater` tetap di shell dan mendelegasi ke `panel.updateTree()`; tipe publik `TransferableObjectType` + `OBJECT_TYPE_FLAVOR` pindah ke panel, import `RenderManager:104` diperbarui |
+| `ObjectSelector` | 603 | `ObjectSelectorPanel` | Fase 4.5 | `currentEntity` dari static shell jadi field instance panel; static `getNodeFor_In` ikut panel (2 panggilan `ExampleBox:383/388` diperbarui); `allowUpdate()` tetap static di shell -> `panel.allowUpdate()`; shell juga pegang `resetScrollbars()` saat `setVisible(true)` dan `stopTreeEditing()` dari `WindowFocusListener` |
+| `EditBox` | 631 | `EditBoxPanel` | Fase 4.6 | `EditTable` ikut panel sebagai inner class non-statis (sah karena build `release="17"`), import `CellEditor:56` -> `EditBoxPanel.EditTable`; `ROW_HEIGHT`/`VALUE_COLUMN`/`NONE`/`REQD` pindah ke panel dan di shell ditinggalkan alias delegasi agar `EditBoxColumnRenderer` tak berubah; formatter + helper refleksi statis di shell mendelegasi |
+| `EventViewer` | 757 | `EventViewerPanel` | Fase 4.7 | panel yang `implements EventTraceListener` (state trace = konten); shell menambah `getTraceListener()` dan `RunManager:107` diperbarui; `release()` (pause + lepas listener) dipanggil dari `dispose()`; `reset()`/`updateValues`/`setDirty` didelegasi |
 
 ### Verifikasi Fase 4 (sandbox, tanpa JDK)
 
 | Pemeriksaan | Hasil |
 |---|---|
-| Parse seluruh `.java` | lolos semua (jumlah file bertambah 2 per commit panel) |
+| Parse seluruh `.java` | lolos semua (7 panel baru, 7 shell ditulis ulang) |
+| Signature & permukaan eksternal | 7/7: pemanggil luar hanya memakai `getInstance()`/`hasInstance()` + operasi window; tiga rujukan konten dialihkan ke panel (`ExampleBox` -> `ObjectSelectorPanel.getNodeFor_In`, `CellEditor` -> `EditBoxPanel.EditTable`, `RunManager` -> `EventViewer.getTraceListener()`) |
+| Kelengkapan metode (`EventViewer`, terberat) | 40/40 signature lama utuh di panel+shell; 11 metode trace == isi `EventTraceListener`; yang baru hanya konstruktor panel, `getTraceListener()`, `release()` |
 | Build Debian setelah commit pilot | satu error `cannot find symbol colRenderer` di `PropertyBoxPanel` (lihat aturan terkualifikasi di atas); sesudah perbaikan, wajib `ant rebuild` ulang |
 | Permukaan eksternal tiap subclass yang sudah diekstrak | tidak berubah: pemanggil luar hanya memakai `getInstance()` + operasi window + static helper yang tetap ada |
 | Sapu karakter non-Indonesia/asing di source dan dokumen | bersih |
 
-**Belum dikompilasi.** Uji di Debian: buka Log Viewer dan Property Viewer dari
-menu, pilih sebuah entitas di View lalu pastikan Property Viewer menampilkan
-tab properti dan nilainya ter-refresh saat simulasi berjalan; tutup keduanya dan
- buka lagi.
+**Belum dikompilasi.** Setelah `git pull`, jalankan `ant rebuild && ant run`
+(lima ekstraksi terakhir mengubah signature dan superclass, jadi build inkremental
+tidak boleh dipakai), lalu uji:
+
+1. Log Viewer, Property Viewer, dan Output Viewer terbuka dari menu; klik kanan
+   di Output Viewer -> Copy/Find masih jalan.
+2. Pilih sebuah entitas di View: Property Viewer menampilkan tab properti, judul
+   mengikuti nama entitas, dan nilainya ter-refresh saat simulasi berjalan.
+3. Drag entitas dari Model Builder ke View dan drag tipe dari palette Model
+   Builder (jalur `EntityPalletPanel.TransferableObjectType` di `RenderManager`).
+4. Object Selector: pohon instance tampil, klik entitas menyeleksi di View,
+   rename (F2/double-click) dan hapus lewat menu konteks kanan, Ctrl+C/V/Z/Y,
+   F1 (Help), F4.
+5. Input Editor: tab kategori lengkap, edit keyword teks/warna/file/list/
+   expression, Enter pindah baris, nilai yang gagal bisa di-retry, tooltip
+   keyword tampil.
+6. Event Viewer: buka lalu Run; Next Event / Next Time jalan, warna status
+   (hijau/cyan/coral/kuning) tampil, Hide Conditional Evaluation menyaring, tab
+   Execution Time Profile terisi; tutup window lalu mulai run lagi (trace
+   listener harus lepas bersih).
 
 ---
 
