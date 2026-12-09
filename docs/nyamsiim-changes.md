@@ -348,6 +348,56 @@ bila pesan hide/close menyusul.
 
 ---
 
+## Fase 4 — ekstrak isi tool window menjadi `JPanel` (berjalan)
+
+Tujuan: konten ketujuh tool window harus bisa hidup tanpa `JFrame`, supaya Fase 5
+bisa menaruhnya di `JTabbedPane` Control Panel. Pola ekstraksinya seragam:
+
+| Bagian | Pindah ke `XxxPanel extends JPanel` | Tertinggal di shell `Xxx extends FrameBox` |
+|---|---|---|
+| Konstruksi UI (tabel/tree/textarea, scroll, popup, aksi keyboard) | ya | — |
+| Logika konten (`setEntity`, `updateValues`, `reset`, model tabel, listener konten) | ya | override tipis yang mendelegasi ke panel |
+| Judul window (`setTitle`) | **tidak** — panel dilarang menyentuh API window | shell menyetel judul dari state panel (mis. `getCurrentEntity()`) |
+| Singleton `getInstance()`/`killInstance()` | sementara tetap di shell | ya (Fase 5 memindah pemilik instance ke host tab) |
+| Listener keyword (`getCloseListener("ShowXxx")`) dan adapter posisi/ukuran (`getSizePosAdapter`) | — | ya (urusan window; baru pensiun di Fase 7) |
+| Tipe bersarang publik yang di-import kelas lain | ikut panel bila murni konten | tetap di shell bila melekat pada window |
+
+Aturan tambahan yang dipakai saat ekstraksi:
+- Panel tidak memanggil `setTitle`/`setVisible`/`toFront` apa pun; semua jalur
+  window tetap lewat shell sehingga `GUIFrame.updateToolVisibilities` dan
+  `updateToolPositionSizes` tidak perlu diubah sama sekali di Fase 4.
+- Listener statis yang menulis ke konten (mis. `LogListener`) pindah ke panel
+  dengan rujukan target statis + method `release()` yang dipanggil shell dari
+  `dispose()`, agar semantics "instance mati = tidak menulis lagi" bertahan.
+- Satu subclass = satu commit, aplikasi wajib tetap jalan di tiap commit.
+
+### Status per subclass
+
+| Subclass | Baris asli | Panel | Commit | Catatan khusus |
+|---|---|---|---|---|
+| `LogBox` | 113 | `LogBoxPanel` | Fase 4.1 | `LogListener` statis kini menargetkan panel; `release()` saat dispose |
+| `PropertyBox` | 315 | `PropertyBoxPanel` | Fase 4.2 | judul dibaca shell dari `getCurrentEntity()`; `format()`/tabel/model ikut panel |
+| `OutputBox` | 335 | belum | — | inner class non-statis + menu konteks; pola sama |
+| `EntityPallet` | 343 | belum | — | `static update()` + tipe publik `TransferableObjectType` (di-import `RenderManager`) |
+| `ObjectSelector` | 603 | belum | — | static helper `getNodeFor_In`/`allowUpdate` dipakai `ExampleBox`/`GUIFrame` |
+| `EditBox` | 631 | belum | — | tipe bersarang `EditTable` di-import `CellEditor`; static formatter dipakai renderer kolom |
+| `EventViewer` | 757 | belum | — | instance dipakai `RunManager` sebagai listener trace; interface harus tetap di shell atau didelegasi |
+
+### Verifikasi Fase 4 (sandbox, tanpa JDK)
+
+| Pemeriksaan | Hasil |
+|---|---|
+| Parse seluruh `.java` | lolos semua (jumlah file bertambah 2 per commit panel) |
+| Permukaan eksternal tiap subclass yang sudah diekstrak | tidak berubah: pemanggil luar hanya memakai `getInstance()` + operasi window + static helper yang tetap ada |
+| Sapu karakter non-Indonesia/asing di source dan dokumen | bersih |
+
+**Belum dikompilasi.** Uji di Debian: buka Log Viewer dan Property Viewer dari
+menu, pilih sebuah entitas di View lalu pastikan Property Viewer menampilkan
+tab properti dan nilainya ter-refresh saat simulasi berjalan; tutup keduanya dan
+ buka lagi.
+
+---
+
 ## Yang **tidak** diubah (penting untuk cherry-pick)
 
 - Nama paket tetap `com.jaamsim.*` dan `Main-Class` tetap
