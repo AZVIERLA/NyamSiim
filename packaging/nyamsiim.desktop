@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=NyamSiim
+GenericName=Discrete Event Simulation
+Comment=Personal JaamSim build for Debian
+Exec=nyamsiim %f
+Icon=nyamsiim
+Terminal=false
+StartupNotify=true
+Categories=Science;Education;
+Keywords=simulation;discrete-event;jaamsim;nyamsiim;

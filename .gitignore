@@ -1,0 +1,25 @@
+# Output build (Ant)
+build/
+*.class
+*.jar.tmp
+
+# artefak kemasan lokal
+dist/
+*.deb
+*.changes
+*.buildinfo
+
+# lingkungan pengembangan
+.venv/
+venv/
+__pycache__/
+.idea/
+*.iml
+.vscode/
+.settings/
+.project
+.classpath
+
+# OS
+.DS_Store
+Thumbs.db

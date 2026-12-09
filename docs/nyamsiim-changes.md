@@ -1,0 +1,211 @@
+# Perubahan NyamSiim terhadap JaamSim upstream
+
+Basis: commit `0165d597b3503d8997f56d3ad74cb511a7cd9aac` (rilis `v2026-09`).
+Lihat [`UPSTREAM.md`](../UPSTREAM.md) untuk provenance lengkap.
+
+Dokumen ini adalah daftar lengkap dan satu-satunya. Setiap perubahan NyamSiim
+terhadap upstream wajib dicatat di sini, karena tidak ada lagi remote upstream
+yang bisa di-`diff` secara otomatis dan cherry-pick akan mengandalkan daftar ini.
+
+**Status: Fase 0 dan Fase 1 selesai** (lihat
+[`jaamsim-ui-windowing-map.md`](jaamsim-ui-windowing-map.md) Bagian 13.4).
+Belum ada perubahan pada arsitektur windowing — itu Fase 2 dan seterusnya.
+
+Ringkasan: **2 file Java diubah, 1 file Java baru, `build.xml` diubah, 12 file
+binary/artefak dihapus, 6 file kemasan & dokumentasi ditambah.**
+
+---
+
+## Fase 0 — fork, vendor, dan bersihkan artefak non-Linux
+
+### F0.1 Source di-vendor apa adanya
+
+`src/` disalin utuh dari upstream (549 file `.java` di `src/main/java`, 1 di
+`src/main/java25`, 62 di `src/test`, 620 file resource). Tidak ada source Java
+yang dibuang. `LICENSE` (Apache 2.0) dipertahankan; header lisensi di setiap
+file tidak disentuh.
+
+### F0.2 `jar/` — hanya natives Linux
+
+Dipertahankan (7 file):
+
+| File | Ukuran | Fungsi |
+|---|---|---|
+| `jogl-all.jar` | 3,8 MB | JOGL 2 (OpenGL binding) |
+| `gluegen-rt.jar` | 0,4 MB | runtime GlueGen |
+| `jogl-all-natives-linux-amd64.jar` | 0,3 MB | natives x86-64 |
+| `gluegen-rt-natives-linux-amd64.jar` | <0,1 MB | natives x86-64 |
+| `jogl-all-natives-linux-aarch64.jar` | 0,3 MB | natives ARM 64-bit |
+| `gluegen-rt-natives-linux-aarch64.jar` | <0,1 MB | natives ARM 64-bit |
+| `junit-platform-console-standalone-6.1.2.jar` | 2,9 MB | dipakai target `test` |
+
+Dihapus (6 file): semua natives `windows-amd64`, `macosx-universal`,
+`freebsd-amd64`, dan `linux-armv6hf` (ARM 32-bit).
+
+### F0.3 `make/` dihapus seluruhnya
+
+`make/JS64.exe4j` (konfigurasi exe4j, pembuat `.exe` Windows) dan
+`make/JaamSim-48px.ico` tidak dipakai lagi.
+
+### F0.4 `build.xml` — 171 → 156 baris
+
+| Perubahan | Detail |
+|---|---|
+| `<project name>` | `jaamsim` → `nyamsiim` |
+| `exe_prefix` | `JaamSim` → `NyamSiim`, sehingga artefak menjadi `build/jars/NyamSiim2026-09.jar` dan `NyamSiim2026-09-bare.jar` |
+| properti `make.dir` | dihapus (hanya dipakai target `exe`) |
+| 8 baris `zipfileset` | dihapus (merujuk natives non-Linux yang sudah dibuang) |
+| target `exe` (15 baris) | dihapus (memanggil `exe4jc`, Windows-only) |
+| target `run` | **baru** — menjalankan hasil build langsung: `ant run` |
+| `ver.major` / `ver.minor` | **tidak diubah** (`2026` / `09`) — sengaja, agar versi tetap menunjukkan basis upstream |
+| `Main-Class`, `release="17"`, `release="25"`, multi-release manifest | **tidak diubah** |
+
+Target yang tersedia sekarang: `clean`, `compile`, `compile-test`, `test`,
+`jar` (default), `run`.
+
+### F0.5 File baru non-source
+
+`.gitignore`, `UPSTREAM.md`, `README.md` (mengganti README satu baris),
+`nyamsiim` (launcher), `packaging/nyamsiim.desktop`, `packaging/install.sh`,
+`packaging/nyamsiim.png` (salinan `resources/images/icon-128.png`),
+`docs/jaamsim-upstream-README.md` (README upstream, dipertahankan untuk
+atribusi), `docs/nyamsiim-changes.md` (file ini).
+
+---
+
+## Fase 1 — penyesuaian desktop Linux
+
+### F1.1 (D1) Look and feel native di Debian
+
+**File:** `src/main/java/com/jaamsim/ui/GUIFrame.java`
+**Baris:** konstanta `:306-307`, blok static `:309-336`, method baru
+`selectLookAndFeelClass()` `:354-372`. File bertambah 5781 → 5821 baris.
+
+Perilaku upstream (`GUIFrame.java:299-316` pada basis commit):
+
+```java
+if (OSFix.isWindows())
+    UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName());
+else
+    UIManager.setLookAndFeel(UIManager.getCrossPlatformLookAndFeelClassName());
+```
+
+Jadi di Linux JaamSim selalu memakai **Metal** (cross-platform), bukan GTK.
+
+Perilaku NyamSiim: look and feel dipilih lewat system property `nyamsiim.laf`,
+default `gtk`:
+
+| Nilai `-Dnyamsiim.laf=` | Class yang dipakai |
+|---|---|
+| `gtk` (default) | `com.sun.java.swing.plaf.gtk.GTKLookAndFeel` |
+| `system` | `UIManager.getSystemLookAndFeelClassName()` |
+| `metal` | `UIManager.getCrossPlatformLookAndFeelClassName()` (= perilaku upstream) |
+| nama class lengkap | class itu |
+
+Bila class yang diminta tidak tersedia, jatuh ke Metal dan mencatat
+`Look and feel '<class>' is not available, using Metal instead` ke log.
+
+Dua perubahan perilaku lain yang disengaja:
+
+1. **Penyesuaian font HiDPI dipindah ke `try` sendiri.** Sebelumnya satu `try`
+   membungkus pemilihan L&F *dan* penyesuaian `TextArea.font`, sehingga
+   kegagalan L&F membuat penyesuaian font terlewat. Sekarang kegagalan L&F
+   tidak mempengaruhi blok font (`:325-336`).
+2. L&F yang aktif dicatat ke log (`:313`) supaya mudah didiagnosis.
+
+**Escape hatch:** bila GTK menimbulkan masalah tampilan (misalnya artefak pada
+canvas 3D heavyweight), jalankan dengan `-Dnyamsiim.laf=metal` untuk kembali
+persis ke perilaku upstream. Launcher `nyamsiim` meneruskan
+`NYAMSIM_JAVA_OPTS`, jadi cukup:
+
+```sh
+NYAMSIM_JAVA_OPTS="-Dnyamsiim.laf=metal" nyamsiim
+```
+
+**Catatan risiko:** perubahan ini **belum diuji secara visual** — sandbox
+tempat Fase 0/1 dikerjakan tidak punya JDK, Ant, maupun display. Alasan
+`OSFix.isWindows()` ada di upstream mungkin justru pengalaman buruk dengan GTK
+L&F; perhatikan FIXME HiDPI tepat di bawahnya. Karena itu default bisa
+dikembalikan dengan satu flag tanpa mengubah kode.
+
+### F1.2 (D2/D3) Preferensi XDG + fallback folder yang waras
+
+**File baru:** `src/main/java/com/jaamsim/basicsim/NyamSiimPrefs.java` (221 baris)
+**File diubah:** `src/main/java/com/jaamsim/basicsim/JaamSimModel.java`
+(1955 → 1948 baris): `getPreferenceFolder` `:1331-1333`,
+`setPreferenceFolder` `:1335-1337`, komentar `:1327-1330`, dan
+`import java.util.prefs.Preferences;` (dulu `:31`) dihapus karena tidak dipakai
+lagi di file itu.
+
+Masalah pada upstream:
+
+| # | Perilaku upstream | Bukti | Akibat di Debian |
+|---|---|---|---|
+| D2 | Preferensi lewat `java.util.prefs` node `com.jaamsim.ui.GUIFrame` | `JaamSimModel.java:1329`, `:1342` | Di Linux menulis ke `~/.java/.userPrefs/` (XML tersembunyi), di luar konvensi XDG, sulit di-backup/diedit |
+| D3 | Fallback terakhir `new File(".").getAbsolutePath()` | `JaamSimModel.java:1338` | Saat diluncurkan dari `.desktop`, cwd sering `/` atau `$HOME` → dialog Open/Save nyasar |
+
+Solusi NyamSiim:
+
+- Preferensi disimpan sebagai file properties di **`$XDG_CONFIG_HOME/nyamsiim/preferences.properties`**
+  (default `~/.config/nyamsiim/preferences.properties`).
+- Nilai lama di node `java.util.prefs` **tetap dibaca sebagai fallback satu
+  arah**, jadi preferensi yang sudah ada tidak hilang setelah upgrade. Nilai
+  baru hanya ditulis ke file XDG.
+- Fallback terakhir = **`$XDG_DOCUMENTS_DIR`**, lalu `~/Documents` bila ada,
+  lalu `$HOME` — bukan direktori kerja.
+- Nilai yang tersimpan tetapi foldernya sudah tidak ada dianggap tidak berlaku
+  (`isUsableDirectory`), sehingga tidak ada dialog yang membuka path mati.
+
+Signature `JaamSimModel.getPreferenceFolder(String)` dan
+`setPreferenceFolder(String,String)` **tidak berubah**, jadi 12 call site tidak
+disentuh sama sekali: `JaamSimModel.java:1324`,
+`ui/GUIFrame.java:5254` (`getConfigFolder`) dan `:5258`,
+`ui/DisplayEntityFactory.java:62`, `:80`, `:93`, `:112`,
+`ui/GraphicBox.java:157`, `:181`.
+
+**Catatan risiko:** class baru ini **belum dikompilasi** (lihat F3). API yang
+dipakai dibatasi pada yang sudah terbukti ada di codebase (`java.io.File`,
+`FileInputStream`/`FileOutputStream` dengan try-with-resources seperti di
+`GLTF/GLTFReader.java:837` dan `controllers/VideoRecorder.java:158`,
+`java.util.prefs.Preferences`, dan `Log.format`/`Log.logLine` dari paket yang
+sama).
+
+---
+
+## F2. Yang **tidak** diubah (penting untuk cherry-pick)
+
+- Nama paket tetap `com.jaamsim.*` dan `Main-Class` tetap
+  `com.jaamsim.ui.GUIFrame`. Branding NyamSiim hanya di level artefak build.
+- **Tidak ada perubahan windowing**: `OSFix`, `OSFixJFrame`, `FrameBox`,
+  `RenderWindow`, `Renderer`, `RenderManager`, `CameraControl` semuanya masih
+  identik dengan upstream. Itu pekerjaan Fase 2+.
+- `src/main/resources/resources/inputs/default.cfg` (yang menyetel
+  `ShowModelBuilder` `:17`, `ShowObjectSelector` `:18`, `ShowInputEditor` `:19`,
+  `ShowOutputViewer` `:20`, `ShowPropertyViewer` `:21`, `ShowLogViewer` `:22`,
+  `View1 ShowWindow` `:39`) **tidak diubah** — ini titik kustomisasi termurah
+  untuk Fase 7 dan sengaja dibiarkan utuh sekarang.
+- `autoload.cfg` dan 93 file contoh `.cfg` **tidak dipangkas** (item D5/D6).
+  Pemangkasan palette berisiko merusak `default.cfg` dan contoh yang
+  me-`Include`-nya, dan butuh keputusan tentang palette apa yang benar-benar
+  dipakai. Ditunda.
+- `src/test` dipertahankan utuh (62 file).
+
+---
+
+## F3. Status verifikasi Fase 0 + Fase 1
+
+Sandbox tidak memiliki JDK, Ant, maupun display, sehingga **`ant jar` belum
+pernah dijalankan** terhadap source ini. Yang sudah diverifikasi di sandbox:
+
+| Pemeriksaan | Hasil |
+|---|---|
+| Parse seluruh file `.java` (612 file: 549 main + 1 java25 + 62 test) dengan parser Java | **612/612 lolos** |
+| 25 file acak yang tidak disentuh, sebagai kontrol bahwa parser-nya valid untuk codebase ini | 25/25 lolos |
+| `build.xml` well-formed (XML parser) | lolos |
+| Sisa rujukan `make`, `exe4j`, `windows`, `macosx`, `freebsd`, `armv6hf` di `build.xml` | **nol** |
+| `diff -rq` source terhadap upstream | hanya `JaamSimModel.java`, `GUIFrame.java` berbeda + `NyamSiimPrefs.java` baru |
+| `import java.util.prefs.Preferences` masih dipakai di `JaamSimModel.java`? | tidak (import dihapus) |
+| `OSFix` masih dipakai di `GUIFrame.java`? | ya, 6 rujukan — tidak ada import yatim |
+
+Yang **belum** terverifikasi dan wajib dilakukan di mesin Debian: kompilasi,
+`ant test`, dan uji visual look and feel GTK. Perintahnya ada di `README.md`.

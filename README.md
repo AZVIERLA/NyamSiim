@@ -1,1 +1,167 @@
 # NyamSiim
+
+JaamSim yang dipersonalkan untuk **Debian**, pemakaian pribadi, target desktop.
+
+NyamSiim adalah fork dari [JaamSim](https://github.com/jaamsim/jaamsim) —
+simulasi *discrete-event* berbasis Java dengan UI drag-and-drop dan grafis 3D
+interaktif. Source upstream di-vendor apa adanya di repo ini (bukan submodule);
+rincian versi, lisensi, dan apa saja yang dibuang ada di [`UPSTREAM.md`](UPSTREAM.md).
+
+**Status:** Fase 0 (fork + vendor + bersihkan artefak non-Linux) dan Fase 1
+(penyesuaian desktop Linux) selesai. Arsitektur windowing **belum diubah** —
+rencana single-window bertab ada di
+[`docs/jaamsim-ui-windowing-map.md`](docs/jaamsim-ui-windowing-map.md).
+
+---
+
+## Prasyarat build di Debian
+
+```sh
+sudo apt install default-jdk ant
+```
+
+Cukup JDK 17. `build.xml` mengkompilasi `src/main/java` dengan `release="17"`,
+dan `src/main/java25` dengan `release="25"` — bagian yang kedua **dilewati
+otomatis** bila JDK yang dipakai lebih tua dari 25 (kondisi `skip.java25` di
+`build.xml`). Jar tetap multi-release, hanya tanpa kelas khusus Java 25.
+
+Untuk desktop: GTK look and feel butuh `libgtk-3-0`, yang sudah ada di Debian
+dengan lingkungan grafis.
+
+## Build
+
+```sh
+ant jar          # -> build/jars/NyamSiim2026-09.jar (fat jar, natives Linux di dalamnya)
+```
+
+Target lain: `clean`, `compile`, `compile-test`, `test`, `jar` (default), `run`.
+
+`build/jars/NyamSiim2026-09-bare.jar` juga dihasilkan; varian itu **tidak**
+memuat natives JOGL dan hanya berguna bila `jogl-all.jar` + `gluegen-rt.jar`
+disediakan lewat `Class-Path`.
+
+## Jalankan
+
+```sh
+ant run                       # build lalu jalankan
+./nyamsiim                    # launcher, mencari jar di build/jars atau lokasi terpasang
+./nyamsiim model.cfg          # buka model langsung
+java -jar build/jars/NyamSiim2026-09.jar
+```
+
+Argumen yang dikenali (diwarisi dari JaamSim, `GUIFrame.java` `main`):
+`-b`/`-batch`, `-s`/`-script`, `-m`/`-minimize`, `-headless`, `-quiet`,
+`-sg`/`-safegraphics`, `-og`/`-optionalgraphics`. Argumen tanpa tanda hubung
+diperlakukan sebagai file konfigurasi `.cfg`.
+
+## Pasang sebagai aplikasi desktop
+
+```sh
+ant jar
+packaging/install.sh          # pasang ke $HOME/.local, tanpa root
+```
+
+Yang dipasang: jar ke `~/.local/share/nyamsiim/`, launcher ke
+`~/.local/bin/nyamsiim`, entry menu ke `~/.local/share/applications/`, ikon ke
+`~/.local/share/icons/hicolor/128x128/apps/`. Pastikan `~/.local/bin` ada di
+`PATH`. Untuk pemasangan sistem: `sudo PREFIX=/usr/local packaging/install.sh`.
+
+Setelah itu NyamSiim muncul di menu aplikasi dan bisa dipakai sebagai pembuka
+file `.cfg`.
+
+## Opsi khusus NyamSiim
+
+### Look and feel
+
+Default NyamSiim di Linux adalah **GTK**, bukan Metal seperti JaamSim upstream
+(upstream memakai `getCrossPlatformLookAndFeelClassName()` di semua OS selain
+Windows). Pilih lewat system property `nyamsiim.laf`:
+
+| Nilai | Efek |
+|---|---|
+| `gtk` (default) | `com.sun.java.swing.plaf.gtk.GTKLookAndFeel` |
+| `system` | look and feel sistem menurut JVM |
+| `metal` | cross-platform — **sama dengan perilaku upstream** |
+| nama class lengkap | class itu |
+
+```sh
+java -Dnyamsiim.laf=metal -jar build/jars/NyamSiim2026-09.jar
+# atau lewat launcher:
+NYAMSIM_JAVA_OPTS="-Dnyamsiim.laf=metal" ./nyamsiim
+```
+
+Look and feel yang aktif dicatat ke log saat startup. Bila GTK menimbulkan
+artefak pada canvas 3D, kembali ke `metal` — tidak perlu mengubah kode.
+
+Variabel lingkungan launcher: `NYAMSIM_JAR` (path jar eksplisit),
+`NYAMSIM_JAVA_OPTS` (opsi JVM tambahan), `JAVA` (binary java).
+
+### Preferensi dan folder default
+
+JaamSim upstream menyimpan "folder terakhir yang dipakai" lewat
+`java.util.prefs` (di Linux berakhir di `~/.java/.userPrefs/`) dan, bila belum
+ada nilai, jatuh ke direktori kerja saat proses dijalankan — yang di bawah
+launcher `.desktop` biasanya `/` atau `$HOME`, sehingga dialog Open/Save
+terbuka di tempat yang tidak berguna.
+
+NyamSiim menyimpannya di **`~/.config/nyamsiim/preferences.properties`**
+(mengikuti `$XDG_CONFIG_HOME`), tetap membaca nilai lama di `java.util.prefs`
+sebagai fallback agar preferensi lama tidak hilang, dan memakai
+**`$XDG_DOCUMENTS_DIR`** → `~/Documents` → `$HOME` sebagai fallback folder.
+Implementasinya: `src/main/java/com/jaamsim/basicsim/NyamSiimPrefs.java`.
+
+## Test
+
+```sh
+ant test
+```
+
+62 file test diwarisi dari upstream (probability, math, video, events, input,
+dan lain-lain). **Tidak ada test untuk lapisan UI** — 0 dari 61 file test
+menyentuh `ui`/`render`/`controllers`. Membuat harness UI adalah prasyarat
+Fase 3; lihat `docs/jaamsim-ui-windowing-map.md` Bagian 13.5.
+
+## Struktur repo
+
+```
+src/main/java/       549 file .java  - source JaamSim (paket com.jaamsim.*)
+src/main/java25/     1 file          - EventManager khusus Java 25 (multi-release)
+src/main/resources/  620 file        - palette .inc, contoh .cfg, gambar, bentuk 3D, help
+src/test/java/       62 file         - test upstream
+jar/                 7 jar           - JOGL/GlueGen + natives Linux + JUnit console
+build.xml                            - build Ant (sudah disesuaikan NyamSiim)
+nyamsiim                             - launcher shell
+packaging/                           - .desktop, ikon, install.sh
+docs/                                - analisis arsitektur & catatan perubahan
+```
+
+## Dokumentasi
+
+| Dokumen | Isi |
+|---|---|
+| [`docs/jaamsim-ui-windowing-map.md`](docs/jaamsim-ui-windowing-map.md) | Peta arsitektur UI/windowing JaamSim: inventaris class pembuat window, alur show/hide/posisi/shutdown, 13 kontrak kopling, 2 opsi single-window + risiko, analisis improve-vs-rebuild, keputusan final NyamSiim. Semua klaim pakai `file:baris`. |
+| [`docs/nyamsiim-changes.md`](docs/nyamsiim-changes.md) | Daftar lengkap perubahan NyamSiim terhadap upstream. Wajib diperbarui tiap perubahan — cherry-pick dari upstream bergantung pada dokumen ini. |
+| [`UPSTREAM.md`](UPSTREAM.md) | Provenance: commit dasar, rilis, lisensi, apa yang dibuang, cara menyambung lagi ke upstream. |
+| [`docs/jaamsim-upstream-README.md`](docs/jaamsim-upstream-README.md) | README JaamSim asli (dipertahankan untuk atribusi). |
+
+## Peringatan: build belum diverifikasi
+
+Fase 0 dan Fase 1 dikerjakan di sandbox yang **tidak memiliki JDK maupun Ant**,
+sehingga `ant jar` belum pernah dijalankan terhadap source ini. Yang sudah
+diverifikasi di sandbox: seluruh 612 file `.java` lolos parser Java,
+`build.xml` well-formed, launcher lolos `sh -n`/`dash -n` dan gagal secara rapi
+saat jar belum ada, serta `diff` terhadap upstream hanya menyentuh 3 file Java
++ `build.xml`. Rincian: `docs/nyamsiim-changes.md` bagian F3.
+
+**Build pertama di mesin Debian wajib dilakukan sebelum memakai aplikasi ini.**
+Bila ada error kompilasi, kemungkinan besar berasal dari dua perubahan Fase 1
+(`GUIFrame.java` blok look and feel, dan `NyamSiimPrefs.java`).
+
+## Lisensi
+
+Apache License 2.0 — lihat [`LICENSE`](LICENSE). Header lisensi di setiap file
+source tidak diubah. NyamSiim menambahkan `src/main/java/com/jaamsim/basicsim/NyamSiimPrefs.java`
+dengan atribusi ke JaamSim/Ausenco Engineering Canada Inc.
+
+JaamSim adalah merek/karya pemiliknya masing-masing; NyamSiim adalah fork
+pribadi dan tidak berafiliasi dengan proyek JaamSim.

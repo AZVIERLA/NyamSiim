@@ -1,0 +1,63 @@
+#!/bin/sh
+# NyamSiim launcher untuk Debian.
+#
+# Mencari jar hasil build (atau yang sudah terpasang), lalu menjalankannya.
+#
+# Variabel lingkungan yang dikenali:
+#   NYAMSIM_JAR        path jar yang dipakai (mengalahkan pencarian otomatis)
+#   NYAMSIM_JAVA_OPTS  opsi JVM tambahan, contoh:
+#                      NYAMSIM_JAVA_OPTS="-Dnyamsiim.laf=metal" nyamsiim
+#   JAVA               binary java yang dipakai (default: "java" dari PATH)
+
+set -eu
+
+SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+
+# Folder tempat jar dicari, berurutan.
+SEARCH_DIRS="
+$SCRIPT_DIR/build/jars
+$HOME/.local/share/nyamsiim
+/usr/local/share/nyamsiim
+/usr/share/nyamsiim
+"
+
+find_jar() {
+	# Nama jar mengikuti versi di build.xml (NyamSiim<ver>.jar). Varian
+	# "-bare" tidak memuat natives JOGL dan "-test" bukan aplikasi, jadi
+	# keduanya dilewati.
+	for dir in $SEARCH_DIRS; do
+		for jar in "$dir"/NyamSiim*.jar; do
+			if [ -f "$jar" ]; then
+				case "$jar" in
+					*-bare.jar|*-test.jar) continue ;;
+				esac
+				printf '%s' "$jar"
+				return 0
+			fi
+		done
+	done
+	return 1
+}
+
+JAR=${NYAMSIM_JAR:-}
+if [ -z "$JAR" ]; then
+	JAR=$(find_jar) || {
+		echo "NyamSiim: jar tidak ditemukan." >&2
+		echo "Lokasi yang dicari:" >&2
+		for dir in $SEARCH_DIRS; do echo "  $dir/NyamSiim*.jar" >&2; done
+		echo "" >&2
+		echo "Build dulu dengan 'ant jar', pasang dengan 'packaging/install.sh'," >&2
+		echo "atau tunjuk langsung: NYAMSIM_JAR=/path/ke/jar nyamsiim" >&2
+		exit 1
+	}
+fi
+
+if [ ! -f "$JAR" ]; then
+	echo "NyamSiim: jar tidak ada: $JAR" >&2
+	exit 1
+fi
+
+JAVA_BIN=${JAVA:-java}
+
+# NYAMSIM_JAVA_OPTS sengaja tidak dikutip agar bisa memuat lebih dari satu opsi.
+exec "$JAVA_BIN" ${NYAMSIM_JAVA_OPTS:-} -jar "$JAR" "$@"

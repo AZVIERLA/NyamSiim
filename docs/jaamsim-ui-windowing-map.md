@@ -2,7 +2,11 @@
 
 **Sumber:** `github.com/jaamsim/jaamsim`, commit `0165d597b3503d8997f56d3ad74cb511a7cd9aac` (23 Nov 2026, "JS: update version to 2026-09", versi produk `2026-09`).
 **Metode:** penelusuran statis seluruh `src/main/java` (549 file `.java`; 611 file `.java` di seluruh repo termasuk `src/test` dan `src/main/java25`). Semua nama class dan nomor baris di bawah diambil langsung dari source, bukan perkiraan. Path relatif terhadap root repo JaamSim.
-**Status:** dokumen analisis. Tidak ada kode yang diubah.
+**Status:** dokumen analisis. Bagian 1-12 menganalisis JaamSim upstream apa adanya.
+**Bagian 13** adalah keputusan untuk NyamSiim, dan **Bagian 14** mencatat Fase 0+1 yang sudah
+dikerjakan - sejak Fase 0 repo ini memuat source JaamSim yang di-vendor, jadi nomor baris untuk
+`ui/GUIFrame.java` dan `basicsim/JaamSimModel.java` di dokumen ini mengacu pada **upstream**;
+pergeseran baris di salinan NyamSiim dicatat di `docs/nyamsiim-changes.md`.
 
 ---
 
@@ -653,3 +657,36 @@ D1–D3 dan D8–D10 semuanya **tidak menyentuh windowing** dan bisa dikerjakan 
 ### 13.5 Satu kewajiban baru karena tidak ada upstream
 
 Karena 0 dari 61 test menyentuh UI (12.1), dan tidak ada lagi komunitas yang akan menangkap regresi, **buat harness verifikasi sendiri lebih dulu, sebelum Fase 3.** Kabar baiknya: karena visibilitas window = keyword model (Bagian 4.1), perilaku window bisa diuji **tanpa display** — mode `-headless` sudah ada (`ui/GUIFrame.java:4290`, 30 null-guard di seluruh source). Pola uji yang paling murah: jalankan model lewat `InputAgent`, eksekusi `KeywordCommand ShowXxx`, lalu assert keadaan model — persis yang dilakukan `FrameBox.CloseListener` (`ui/FrameBox.java:101-105`) dan `RenderManager.windowClosed` (`controllers/RenderManager.java:314-322`) hari ini.
+
+---
+
+## 14. Fase 0 + Fase 1: dikerjakan
+
+Rincian lengkap ada di [`nyamsiim-changes.md`](nyamsiim-changes.md); bagian ini hanya
+menandai apa yang sudah terjadi agar rencana di 13.4 tidak dibaca sebagai seluruhnya
+masih di depan.
+
+| Fase (13.4) | Status | Ringkasan |
+|---|---|---|
+| **0** fork + vendor + bersihkan non-Linux | **selesai** | `src/`, `jar/` (7 jar, natives Linux saja), `build.xml`, `LICENSE` di-vendor dari `0165d597`. `make/` (exe4j + `.ico`), target `exe`, properti `make.dir`, dan 6 jar natives Windows/macOS/FreeBSD/ARM-32 dibuang; 8 `zipfileset` terkait dihapus. Tambahan: target `run`, dan `src/main/java25` (`release="25"`) kini **dilewati otomatis** bila JDK < 25 — tanpa ini `ant jar` gagal di Debian yang JDK-nya 17/21. |
+| **1** kemenangan cepat Linux | **selesai** | D1: look and feel GTK jadi default, bisa dipilih lewat `-Dnyamsiim.laf=gtk\|system\|metal\|<class>` (`GUIFrame.java` blok static + `selectLookAndFeelClass()`). D2/D3: preferensi pindah ke `$XDG_CONFIG_HOME/nyamsiim/preferences.properties` dengan fallback baca ke node `java.util.prefs` lama, dan fallback folder bukan lagi cwd (`NyamSiimPrefs.java`, baru; `JaamSimModel.getPreferenceFolder`/`setPreferenceFolder` kini mendelegasi). Ditambah launcher `nyamsiim`, `packaging/{install.sh,nyamsiim.desktop,nyamsiim.png}`, `UPSTREAM.md`, `.gitignore`. |
+| **2** hapus `OSFix` + `OSFixJFrame` | belum | lihat 13.2 — di Debian seluruh lapisan ini sudah no-op, jadi ini pemangkasan murni |
+| **3** prasyarat threading (EDT + visible vs open) | belum | Bagian 10 prasyarat 1 dan 2 |
+| **4** `FrameBox` → panel | belum | 7 subclass, 3.094 baris |
+| **5** `JTabbedPane` di `GUIFrame` | belum | ganti `updateToolVisibilities`/`updateToolPositionSizes` |
+| **6** View masuk tab | belum | bagian tersulit |
+| **7** setop tulis `XxxPos`/`XxxSize`; tab dideklarasikan di `default.cfg` | belum | `default.cfg:17-22`, `:39` masih utuh sengaja |
+| **8** buang multi-model | belum | opsional |
+
+**Yang perlu diketahui sebelum Fase 2:** sandbox tempat Fase 0+1 dikerjakan tidak punya
+JDK/Ant/display, jadi `ant jar` **belum pernah dijalankan**. Verifikasi yang dilakukan:
+612/612 file `.java` lolos parser Java, `build.xml` well-formed, `sh -n` + `dash -n` untuk
+kedua script, launcher diuji benar-benar gagal secara rapi tanpa jar, dan `diff -rq`
+terhadap upstream memastikan hanya 3 file Java + `build.xml` yang berbeda. Kompilasi dan
+uji visual GTK wajib dilakukan di mesin Debian sebelum lanjut.
+
+**Nomor baris di dokumen ini:** semua rujukan `file:baris` pada Bagian 1-13 mengacu pada
+upstream `0165d597`. Setelah Fase 1, `ui/GUIFrame.java` di repo ini bertambah 40 baris
+(5781 → 5821, semua sisipan di sekitar baris 299-372), sehingga rujukan ke `GUIFrame.java`
+di atas baris ~372 bergeser +40; `basicsim/JaamSimModel.java` berkurang 7 baris di sekitar
+`:1328`. File lain tidak berubah.
