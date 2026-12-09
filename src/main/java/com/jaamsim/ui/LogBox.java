@@ -17,39 +17,26 @@
  */
 package com.jaamsim.ui;
 
-import java.util.ArrayList;
-import java.util.concurrent.atomic.AtomicBoolean;
-
-import javax.swing.JScrollPane;
-import javax.swing.JTextArea;
-import javax.swing.SwingUtilities;
-
-import com.jaamsim.basicsim.Log;
-import com.jaamsim.basicsim.LogListener;
-
+/**
+ * NyamSiim (Fase 4): shell window tipis untuk Log Viewer.
+ *
+ * Seluruh UI dan logika konten pindah ke {@link LogBoxPanel}. Yang tertinggal
+ * di sini hanya urusan yang memang milik window: singleton, listener keyword
+ * (tutup -> ShowLogViewer FALSE), adapter posisi/ukuran, dan judul.
+ * Di Fase 5 shell ini pensiun dan panelnya hidup di tab Control Panel.
+ */
 public class LogBox extends FrameBox {
 	private static LogBox myInstance;
 
-	private static final Listener logger = new Listener();
-
-	private final JTextArea logArea;
-
-	static {
-		Log.addListener(logger);
-	}
+	private final LogBoxPanel panel;
 
 	private LogBox() {
 		super( "Log Viewer" );
 		setDefaultCloseOperation(FrameBox.DISPOSE_ON_CLOSE);
 		addWindowListener(FrameBox.getCloseListener("ShowLogViewer"));
 
-
-		logArea = new JTextArea();
-		logArea.setEditable(false);
-
-		JScrollPane scrollPane = new JScrollPane(logArea);
-
-		getContentPane().add( scrollPane );
+		panel = new LogBoxPanel();
+		getContentPane().add( panel );
 
 		addComponentListener(FrameBox.getSizePosAdapter(this, "LogViewerSize", "LogViewerPos"));
 	}
@@ -60,7 +47,6 @@ public class LogBox extends FrameBox {
 	public synchronized static LogBox getInstance() {
 		if (myInstance == null) {
 			myInstance = new LogBox();
-			logger.init();
 		}
 
 		return myInstance;
@@ -70,43 +56,10 @@ public class LogBox extends FrameBox {
 		myInstance = null;
 	}
 
-	private synchronized static boolean hasInstance() {
-		return (myInstance != null);
-	}
-
 	@Override
 	public void dispose() {
+		panel.release();
 		killInstance();
 		super.dispose();
-	}
-
-	private static class Listener implements Runnable, LogListener {
-		private AtomicBoolean isScheduled = new AtomicBoolean();
-		private int lastIdx = 0;
-
-		public void init() {
-			lastIdx = 0;
-			update();
-		}
-
-		@Override
-		public void update() {
-			if (!isScheduled.getAndSet(true))
-				SwingUtilities.invokeLater(this);
-		}
-
-		@Override
-		public void run() {
-			isScheduled.set(false);
-
-			if (!hasInstance())
-				return;
-
-			ArrayList<String> lines = Log.getLog(lastIdx);
-			lastIdx += lines.size();
-
-			for (String line : lines)
-				myInstance.logArea.append(line + "\n");
-		}
 	}
 }
